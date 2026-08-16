@@ -107,7 +107,7 @@ dependencies:
   dio: ^5.11.0
   drift: ^2.34.0
   sqlite3: ^2.9.0
-  sqlite3_flutter_libs_stub_note: # see Task 10 — cipher build hooks, no EOL packages
+  sqlite3_flutter_libs_stub_note: # see Task 8 — cipher build hooks, no EOL packages
   path_provider: ^2.1.5
   path: ^1.9.0
   flutter_secure_storage: ^11.0.0
