@@ -553,8 +553,104 @@ test('refresh failure clears session and signals expiry once', () async {
 
 ---
 
+## Phase 7 — Branding
+
+### Task 24: App icon from the real SCRIPE brand mark
+
+**Added 2026-08-17** (appended after Task 23 was already dispatched-adjacent; independent scope, no dependency on or from any other task — safe to run any time after Task 1 exists).
+
+**Why:** the app must never ship with the default Flutter launcher icon. `SCRIPE-Frontend` (sibling repo, `D:\01_PROJECTS\SCRIPE\SCRIPE-Frontend`) already holds the canonical brand mark — the "Relay Grid" — as committed source-of-truth assets. `DESIGN.md` in that repo is explicit: **never redraw, reinterpret, auto-trace, or regenerate the Relay Grid geometry.** This task copies the existing canonical files byte-for-byte and wires them through standard icon tooling — it does not recreate the mark in any way.
+
+**Files:**
+- Create: `assets/branding/source/app_logo_1024.png` (byte-identical copy of `D:\01_PROJECTS\SCRIPE\SCRIPE-Frontend\public\brand\app-logo-1024.png` — 1024×1024 RGBA PNG, verified)
+- Create: `assets/branding/source/app_logo.svg` (byte-identical copy of `D:\01_PROJECTS\SCRIPE\SCRIPE-Frontend\public\brand\app-logo.svg` — vector source, kept for future in-app use; not consumed by anything yet, so not declared in `pubspec.yaml` assets)
+- Create: `docs/architecture/brand-asset-inventory.md` (documents what's available in `SCRIPE-Frontend/public/brand/` for later screen/splash work — see Step 3)
+- Modify: `pubspec.yaml` (add `flutter_launcher_icons` dev dependency + config block)
+
+- [ ] **Step 1: Copy the canonical assets unmodified.**
+
+```bash
+mkdir -p assets/branding/source
+cp "/d/01_PROJECTS/SCRIPE/SCRIPE-Frontend/public/brand/app-logo-1024.png" assets/branding/source/app_logo_1024.png
+cp "/d/01_PROJECTS/SCRIPE/SCRIPE-Frontend/public/brand/app-logo.svg" assets/branding/source/app_logo.svg
+```
+
+Verify the PNG is untouched (must still be exactly 1024×1024, RGBA):
+
+```bash
+file assets/branding/source/app_logo_1024.png
+```
+
+Expected: `PNG image data, 1024 x 1024, 8-bit/color RGBA, non-interlaced`. If this doesn't match, stop — do not proceed with a modified asset.
+
+- [ ] **Step 2: Wire up flutter_launcher_icons.**
+
+```bash
+flutter pub add --dev flutter_launcher_icons
+```
+
+Add to `pubspec.yaml` (top level, alongside the existing `flutter:` block):
+
+```yaml
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/branding/source/app_logo_1024.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#050506"
+  adaptive_icon_foreground: "assets/branding/source/app_logo_1024.png"
+  remove_alpha_ios: true
+```
+
+(`#050506` is the Void/darkest canvas token from `SCRIPE-Frontend/DESIGN.md` §2.1 — the mark reads correctly against it, matching the same background the web app uses behind the mark.)
+
+Run generation:
+
+```bash
+dart run flutter_launcher_icons
+```
+
+- [ ] **Step 3: Document the available brand asset inventory** for whoever builds real screens later (this directly answers "what assets exist to use" — inventory only, nothing here is wired into any screen). Create `docs/architecture/brand-asset-inventory.md`:
+
+```markdown
+# Brand asset inventory (source: SCRIPE-Frontend/public/brand/)
+
+Canonical source lives in the `SCRIPE-Frontend` sibling repo — this app does not vendor
+copies except where explicitly wired (see Task 24). Do not redraw, re-trace, or
+AI-regenerate any of these per `SCRIPE-Frontend/DESIGN.md`'s brand rule.
+
+| Asset | Path (in SCRIPE-Frontend) | Used for |
+|---|---|---|
+| App icon source | `public/brand/app-logo-1024.png` | Launcher icon (wired, Task 24) |
+| Mark, vector | `public/brand/app-logo.svg` | Copied to `assets/branding/source/`, unwired — available for splash/in-app mark when screens are redesigned |
+| Favicon set | `public/brand/favicon.svg`, `favicon-16x16.png`, `favicon-32x32.png`, `favicon.ico` | Web only — not applicable to this app (Android+iOS only, spec D3) |
+| Cinematic auth stage asset | `public/brand/auth/login-relay-grid-3d-EXACT-LOOK.svg`, `login-relay-grid-3d.png` | Reference for the eventual redesigned login screen's "canonical 3D mark" auth-stage treatment (`DESIGN.md` §1.1, approved use class 3) — not used by the current placeholder login screen (Task 21), which stays `// REDESIGN-PENDING` |
+
+When the external design system import lands (spec §21 open items), re-check this table —
+more assets may exist in `SCRIPE-Frontend` by then that aren't listed here yet.
+```
+
+- [ ] **Step 4: Verify icons generated and app still builds.**
+
+```bash
+flutter analyze --fatal-infos
+flutter build apk --debug --flavor dev --dart-define-from-file=env/dev.json
+```
+
+Manually confirm (self-review, not automatable): open `android/app/src/main/res/mipmap-xxxhigh dpi/ic_launcher.png` (or equivalent generated mipmap) and visually check the mark isn't clipped by the adaptive-icon circular mask — if it looks cropped, report `DONE_WITH_CONCERNS` rather than trying to re-pad the source asset yourself (padding the canonical mark is a design decision, not an implementation one).
+
+- [ ] **Step 5: Commit.**
+
+```bash
+git add assets/branding pubspec.yaml pubspec.lock android/app/src/main/res ios/Runner/Assets.xcassets docs/architecture/brand-asset-inventory.md
+git commit -m "feat: use real SCRIPE brand mark for app icon"
+```
+
+---
+
 ## Self-review record
 
 - **Spec coverage:** D1→Tasks 8,9,15,16,17; D2→14,18–22 (Bloc everywhere incl. Locale/Theme/Connectivity blocs); D3→6,18; D4→13,14; D5→15; D6→18,21,22 (placeholders only); D7→6; D8→8; D9→ manifest hardening (1), vault (7), cipher (8), purge (9), privacy (17), obfuscation flag documented in README build section (23); D10→5,22. Spec §20 edge cases: items 3,4 → Task 11 tests; 12 → Task 15; 6 → Task 16; 8 → Task 17+21; 9,10 → Task 7 doctrine + Task 14 purge; 11 → Task 8; 14 → Task 22; 17 → Task 14 droppable; 18 → Task 21; remainder mapped in Task 23 doc as manual/deferred with reasons.
 - **Placeholder scan:** clean — every task carries concrete interfaces; Task 13 intentionally defers exact endpoint strings to a verified backend read (recorded as its Step 1, not a TBD).
 - **Type consistency:** `Result`/`AppException` (T3) consumed by T10–T16; `SessionTokens` (T7) consumed by T11,T13; `AuthState` names (T14) match redirect map (T19); `OutboxEntry`/`clientSequence` (T8) match worker (T16).
+- **Task 24 (added post-hoc):** independent of the dependency graph above — real app icon from the canonical brand mark, plus a documented asset inventory for future screen work. No placeholders; exact source paths and exact config given.
