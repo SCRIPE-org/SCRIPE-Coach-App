@@ -1,0 +1,76 @@
+{
+  "@@locale": "en",
+
+  "appTitle": "SCRIPE Coach",
+  "@appTitle": {
+    "description": "The application name, shown on the splash screen and app bar."
+  },
+
+  "loginTitle": "Sign In",
+  "@loginTitle": {
+    "description": "Heading on the login screen."
+  },
+
+  "loginEmailLabel": "Email",
+  "@loginEmailLabel": {
+    "description": "Label for the email input field on the login screen."
+  },
+
+  "loginPasswordLabel": "Password",
+  "@loginPasswordLabel": {
+    "description": "Label for the password input field on the login screen."
+  },
+
+  "loginSubmit": "Sign In",
+  "@loginSubmit": {
+    "description": "Label for the login form's submit button."
+  },
+
+  "errorNetwork": "Network error. Check your connection.",
+  "@errorNetwork": {
+    "description": "Shown when a request fails because the device has no network connectivity."
+  },
+
+  "errorTimeout": "Request timed out. Please try again.",
+  "@errorTimeout": {
+    "description": "Shown when a request exceeds its timeout."
+  },
+
+  "errorServer": "Something went wrong on our end. Please try again later.",
+  "@errorServer": {
+    "description": "Shown for unexpected server-side (5xx) errors."
+  },
+
+  "errorValidation": "Please check your input and try again.",
+  "@errorValidation": {
+    "description": "Shown when a request fails validation (4xx client error)."
+  },
+
+  "offlineBanner": "You're offline. Some features may be unavailable.",
+  "@offlineBanner": {
+    "description": "Persistent banner shown while the device has no connectivity."
+  },
+
+  "settingsTitle": "Settings",
+  "@settingsTitle": {
+    "description": "Heading on the settings screen."
+  },
+
+  "settingsLanguage": "Language",
+  "@settingsLanguage": {
+    "description": "Label for the language setting."
+  },
+
+  "settingsTheme": "Theme",
+  "@settingsTheme": {
+    "description": "Label for the theme setting."
+  },
+
+  "logout": "Log Out",
+  "@logout": {
+    "description": "Label for the logout action."
+  },
+
+  "playersCount": "{count, plural, zero{no players} one{{count} player} two{{count} players} few{{count} players} many{{count} players} other{{count} players}}",
+  "@playersCount": { "placeholders": { "count": { "type": "num" } } }
+}

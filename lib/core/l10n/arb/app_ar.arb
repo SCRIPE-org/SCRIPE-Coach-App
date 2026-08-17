@@ -1,0 +1,19 @@
+{
+  "@@locale": "ar",
+
+  "appTitle": "SCRIPE Coach",
+  "loginTitle": "تسجيل الدخول",
+  "loginEmailLabel": "البريد الإلكتروني",
+  "loginPasswordLabel": "كلمة المرور",
+  "loginSubmit": "تسجيل الدخول",
+  "errorNetwork": "خطأ في الشبكة. يرجى التحقق من اتصالك بالإنترنت.",
+  "errorTimeout": "انتهت مهلة الطلب. يرجى المحاولة مرة أخرى.",
+  "errorServer": "حدث خطأ من جانبنا. يرجى المحاولة مرة أخرى لاحقًا.",
+  "errorValidation": "يرجى التحقق من البيانات المدخلة والمحاولة مرة أخرى.",
+  "offlineBanner": "أنت غير متصل بالإنترنت. قد لا تتوفر بعض الميزات.",
+  "settingsTitle": "الإعدادات",
+  "settingsLanguage": "اللغة",
+  "settingsTheme": "المظهر",
+  "logout": "تسجيل الخروج",
+  "playersCount": "{count, plural, zero{لا لاعبين} one{لاعب واحد} two{لاعبان} few{{count} لاعبين} many{{count} لاعبًا} other{{count} لاعب}}"
+}
