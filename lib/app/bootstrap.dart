@@ -18,7 +18,8 @@ import 'package:scripe_coach/core/observability/crash_reporter.dart';
 /// 3. install the two global error handlers against it;
 /// 4. install the bloc observer;
 /// 5. lock orientation to portrait;
-/// 6. build the object graph (which also raises `AppStarted`);
+/// 6. read + validate the flavor config, then build the object graph
+///    (which also raises `AppStarted`);
 /// 7. `runApp`.
 ///
 /// Deliberately reads no `getIt` itself -- `configureDependencies` and
@@ -42,7 +43,22 @@ import 'package:scripe_coach/core/observability/crash_reporter.dart';
 /// fallback UI both have to live here instead. `configureDependencies`'
 /// failure is still logged and reported exactly as before; the only change
 /// is what happens after -- see the `catch` block below.
-Future<void> bootstrap(AppConfig config) async {
+///
+/// ## Why the config arrives as a factory rather than a value
+///
+/// `AppConfig.fromEnvironment()` now fails closed on a misconfigured build
+/// (empty `API_BASE_URL`, or a `--flavor` that disagrees with the
+/// `FLAVOR` dart-define). Taking a built `AppConfig` would have meant
+/// `main()` evaluating that factory in the argument position -- *outside*
+/// this function, before the error handlers below are installed and before
+/// the `try` that renders [BootstrapErrorView] exists. The throw would
+/// escape `main` and crash to a blank screen: precisely the failure mode
+/// the catch block was added to eliminate. Passing the factory moves the
+/// evaluation inside the guarded region, so a misconfigured build gets the
+/// same legible screen a `CIPHER_MISSING` one does.
+Future<void> bootstrap({
+  AppConfig Function() readConfig = AppConfig.fromEnvironment,
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // The crash-reporting slot. `NoopCrashReporter` until the vendor decision
@@ -77,7 +93,7 @@ Future<void> bootstrap(AppConfig config) async {
   ]);
 
   try {
-    await configureDependencies(config, crashReporter: crashReporter);
+    await configureDependencies(readConfig(), crashReporter: crashReporter);
   } catch (error, stackTrace) {
     // A deliberate hard stop (see the class doc comment above), not a bug
     // to paper over -- reported explicitly, since the handlers installed
