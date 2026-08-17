@@ -50,3 +50,17 @@ app.*.map.json
 # Per-flavor environment config (contains real backend URLs; example is tracked)
 env/*.json
 !env/example.json
+
+# Signing material and secrets, at the repo root rather than only under
+# android/. android/.gitignore already covers *.jks / *.keystore, but only
+# for paths inside that directory -- a key dropped at the repo root, in ios/,
+# or in a scratch folder is not covered by it. These are the file types that
+# must never be committed no matter where they land, so the patterns are
+# repeated here without a directory scope.
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.mobileprovision
+.env*

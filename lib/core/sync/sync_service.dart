@@ -23,9 +23,10 @@ abstract class SyncService {
 
   /// Whether this device's session is still valid to push mutations with.
   ///
-  /// **P0 security boundary (revoked-device syncing, see CLAUDE.md's
-  /// "P0 Security Stop Rule"):** [OutboxWorker] must call this before every
-  /// push batch and hard-stop -- pushing nothing -- the moment it returns
+  /// **P0 security boundary -- the project's P0 Security Stop Rule names
+  /// "revoked device syncing" as a P0 in its own right:** [OutboxWorker]
+  /// must call this before every push batch and hard-stop -- pushing
+  /// nothing -- the moment it returns
   /// `false`. A revoked device must never be able to keep syncing queued
   /// mutations to the backend after its session has been revoked, even if
   /// it still has a local access token that looks superficially usable and

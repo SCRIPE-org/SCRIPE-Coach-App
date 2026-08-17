@@ -34,8 +34,11 @@ import 'package:scripe_coach/core/sync/sync_service.dart';
 /// strictly before [SyncService.pushBatch] is called, and the result is
 /// never cached across attempts -- a device whose session was revoked since
 /// the last successful push must stop pushing on the very next attempt, not
-/// eventually. See CLAUDE.md's P0 Security Stop Rule ("revoked device
-/// syncing"). The catch-all in [_drainLocked] (added to close a robustness
+/// eventually. This is the project's P0 Security Stop Rule, which lists
+/// "revoked device syncing" as a P0 in its own right: a revoked device that
+/// keeps syncing is a stop-the-line defect, not a robustness nit, so this
+/// ordering is a correctness requirement rather than a best-effort check.
+/// The catch-all in [_drainLocked] (added to close a robustness
 /// gap -- see that method's doc comment) wraps this ordering; it does not
 /// change it: the `try` block still runs the session check strictly before
 /// the push, the catch only reacts to an unexpected throw from either call

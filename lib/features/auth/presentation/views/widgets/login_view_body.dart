@@ -82,6 +82,14 @@ class _LoginViewBodyState extends State<LoginViewBody> {
               label: l10n.loginUsernameLabel,
               controller: _usernameController,
               keyboardType: TextInputType.text,
+              // A username is an identifier, not prose: autocorrecting it
+              // silently breaks logins, and leaving suggestions on lets the
+              // OS keyboard add it to its learned-words dictionary -- a
+              // device-wide store that outlives this app and offers the
+              // coach's username as a suggestion in every other app on the
+              // phone.
+              autocorrect: false,
+              enableSuggestions: false,
             ),
             SizedBox(height: tokens.padM.top),
             AppTextField.password(

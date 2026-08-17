@@ -19,13 +19,16 @@ class AppTextField extends StatefulWidget {
     this.obscure = false,
     this.keyboardType,
     this.controller,
+    this.autocorrect = true,
+    this.enableSuggestions = true,
   }) : _showObscureToggle = false,
        _inputFormatters = null,
        _textAlign = TextAlign.start;
 
   /// Password entry: starts obscured, with its own visibility toggle
   /// (unlike the base constructor's [obscure], which is a fixed, non-toggle
-  /// state).
+  /// state). Never autocorrected and never offered to the keyboard's
+  /// learned-words store -- see [autocorrect].
   const AppTextField.password({
     super.key,
     required this.label,
@@ -33,11 +36,15 @@ class AppTextField extends StatefulWidget {
     this.controller,
   }) : obscure = true,
        keyboardType = TextInputType.visiblePassword,
+       autocorrect = false,
+       enableSuggestions = false,
        _showObscureToggle = true,
        _inputFormatters = null,
        _textAlign = TextAlign.start;
 
   /// OTP/verification-code entry: numeric keyboard, digits only, centered.
+  /// Also opted out of autocorrect/suggestions -- a one-time code has
+  /// nothing to learn from and nothing worth remembering.
   AppTextField.otp({
     super.key,
     required this.label,
@@ -46,6 +53,8 @@ class AppTextField extends StatefulWidget {
     int length = 6,
   }) : obscure = false,
        keyboardType = TextInputType.number,
+       autocorrect = false,
+       enableSuggestions = false,
        _showObscureToggle = false,
        _inputFormatters = [
          FilteringTextInputFormatter.digitsOnly,
@@ -58,6 +67,21 @@ class AppTextField extends StatefulWidget {
   final bool obscure;
   final TextInputType? keyboardType;
   final TextEditingController? controller;
+
+  /// Whether the platform may autocorrect this field. Flutter's own default
+  /// is `true`, which is right for prose and wrong for identifiers.
+  ///
+  /// Together with [enableSuggestions], this is what keeps a value out of
+  /// the OS keyboard's *learned-words* store -- a per-device dictionary
+  /// that survives app uninstall and surfaces its contents as typing
+  /// suggestions in every other app on the phone. A coach's username
+  /// belongs in neither, so the login form passes `false` explicitly, and
+  /// the `.password` / `.otp` variants above hard-code it.
+  final bool autocorrect;
+
+  /// Whether the platform may offer suggestions (and, on Android, add what
+  /// is typed here to its learned-words dictionary). See [autocorrect].
+  final bool enableSuggestions;
 
   final bool _showObscureToggle;
   final List<TextInputFormatter>? _inputFormatters;
@@ -88,6 +112,8 @@ class _AppTextFieldState extends State<AppTextField> {
       controller: widget.controller,
       obscureText: _obscured,
       keyboardType: widget.keyboardType,
+      autocorrect: widget.autocorrect,
+      enableSuggestions: widget.enableSuggestions,
       textAlign: widget._textAlign,
       inputFormatters: widget._inputFormatters,
       decoration: InputDecoration(
