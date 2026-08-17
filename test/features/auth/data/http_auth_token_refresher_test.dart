@@ -79,69 +79,26 @@ void main() {
     },
   );
 
-  test('a SESSION_REVOKED 401 throws UnauthorizedException with that code', () async {
-    when(() => vault.readSession()).thenAnswer(
-      (_) async => SessionTokens(
-        accessToken: 'stale-access',
-        refreshToken: 'dead-refresh',
-        accessExpiresAt: DateTime.utc(2026),
-      ),
-    );
-    final adapter = _FakeAdapter(
-      (_) async => (401, {
-        'statusCode': 401,
-        'errorCode': 'SESSION_REVOKED',
-        'message': 'Session revoked',
-      }),
-    );
-    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
-      ..httpClientAdapter = adapter;
-    final refresher = HttpAuthTokenRefresher(dio: dio, vault: vault);
-
-    AppException? thrown;
-    try {
-      await refresher.refresh();
-    } on AppException catch (e) {
-      thrown = e;
-    }
-
-    expect(thrown, isA<UnauthorizedException>());
-    expect(thrown!.code, 'SESSION_REVOKED');
-  });
-
   test(
-    'a transport failure (no response reached) surfaces as its own '
-    'exception type, not UnauthorizedException -- a connectivity blip '
-    'must never look like a hard logout',
+    'a SESSION_REVOKED 401 throws UnauthorizedException with that code',
     () async {
       when(() => vault.readSession()).thenAnswer(
         (_) async => SessionTokens(
           accessToken: 'stale-access',
-          refreshToken: 'some-refresh',
+          refreshToken: 'dead-refresh',
           accessExpiresAt: DateTime.utc(2026),
         ),
       );
-      final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
-        ..httpClientAdapter = _ThrowingAdapter();
-      final refresher = HttpAuthTokenRefresher(dio: dio, vault: vault);
-
-      AppException? thrown;
-      try {
-        await refresher.refresh();
-      } on AppException catch (e) {
-        thrown = e;
-      }
-
-      expect(thrown, isNot(isA<UnauthorizedException>()));
-    },
-  );
-
-  test(
-    'no session in the vault throws UnauthorizedException without making '
-    'a network call',
-    () async {
-      when(() => vault.readSession()).thenAnswer((_) async => null);
-      final adapter = _FakeAdapter((_) async => (200, _refreshedBody));
+      final adapter = _FakeAdapter(
+        (_) async => (
+          401,
+          {
+            'statusCode': 401,
+            'errorCode': 'SESSION_REVOKED',
+            'message': 'Session revoked',
+          },
+        ),
+      );
       final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
         ..httpClientAdapter = adapter;
       final refresher = HttpAuthTokenRefresher(dio: dio, vault: vault);
@@ -154,9 +111,52 @@ void main() {
       }
 
       expect(thrown, isA<UnauthorizedException>());
-      expect(adapter.requests, isEmpty);
+      expect(thrown!.code, 'SESSION_REVOKED');
     },
   );
+
+  test('a transport failure (no response reached) surfaces as its own '
+      'exception type, not UnauthorizedException -- a connectivity blip '
+      'must never look like a hard logout', () async {
+    when(() => vault.readSession()).thenAnswer(
+      (_) async => SessionTokens(
+        accessToken: 'stale-access',
+        refreshToken: 'some-refresh',
+        accessExpiresAt: DateTime.utc(2026),
+      ),
+    );
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = _ThrowingAdapter();
+    final refresher = HttpAuthTokenRefresher(dio: dio, vault: vault);
+
+    AppException? thrown;
+    try {
+      await refresher.refresh();
+    } on AppException catch (e) {
+      thrown = e;
+    }
+
+    expect(thrown, isNot(isA<UnauthorizedException>()));
+  });
+
+  test('no session in the vault throws UnauthorizedException without making '
+      'a network call', () async {
+    when(() => vault.readSession()).thenAnswer((_) async => null);
+    final adapter = _FakeAdapter((_) async => (200, _refreshedBody));
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = adapter;
+    final refresher = HttpAuthTokenRefresher(dio: dio, vault: vault);
+
+    AppException? thrown;
+    try {
+      await refresher.refresh();
+    } on AppException catch (e) {
+      thrown = e;
+    }
+
+    expect(thrown, isA<UnauthorizedException>());
+    expect(adapter.requests, isEmpty);
+  });
 }
 
 class _ThrowingAdapter implements HttpClientAdapter {

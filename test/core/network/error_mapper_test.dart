@@ -116,14 +116,17 @@ void main() {
   });
 
   group('backend error code propagation', () {
-    test('401 carries the body\'s errorCode field onto UnauthorizedException', () {
-      final result = ErrorMapper.map(
-        _badResponse(401, data: {'errorCode': 'SESSION_EXPIRED'}),
-      );
+    test(
+      '401 carries the body\'s errorCode field onto UnauthorizedException',
+      () {
+        final result = ErrorMapper.map(
+          _badResponse(401, data: {'errorCode': 'SESSION_EXPIRED'}),
+        );
 
-      expect(result, isA<UnauthorizedException>());
-      expect((result as UnauthorizedException).code, 'SESSION_EXPIRED');
-    });
+        expect(result, isA<UnauthorizedException>());
+        expect((result as UnauthorizedException).code, 'SESSION_EXPIRED');
+      },
+    );
 
     test('401 with AUTH_ACCOUNT_DEACTIVATED code is preserved', () {
       final result = ErrorMapper.map(

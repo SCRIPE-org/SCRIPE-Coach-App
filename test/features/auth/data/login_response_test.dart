@@ -83,66 +83,57 @@ void main() {
       expect(roundTripped.requires2fa, response.requires2fa);
     });
 
-    test(
-      'defaults availableWorkspaces to an empty list when the key is '
-      'absent (real coach responses never send it -- WhenWritingNull '
-      'omits it since AvailableWorkspaces defaults to null)',
-      () {
-        final response = LoginResponse.fromJson(_successBody);
-        expect(response.availableWorkspaces, const <WorkspaceSummary>[]);
-      },
-    );
+    test('defaults availableWorkspaces to an empty list when the key is '
+        'absent (real coach responses never send it -- WhenWritingNull '
+        'omits it since AvailableWorkspaces defaults to null)', () {
+      final response = LoginResponse.fromJson(_successBody);
+      expect(response.availableWorkspaces, const <WorkspaceSummary>[]);
+    });
 
-    test(
-      'parses availableWorkspaces from WorkspaceChoiceDto field names '
-      '(tenantId/tenantName -- WorkspaceChoiceDto.cs:53-58) when present, '
-      'even though no coach code path populates this today',
-      () {
-        final body = {
-          ..._successBody,
-          'requiresWorkspaceSelection': true,
-          'availableWorkspaces': [
-            {
-              'tenantId': 'enc-tenant-1',
-              'tenantCode': 'acme',
-              'tenantName': 'Acme Academy',
-              'isPlatformAdmin': false,
-              'isActivated': true,
-              'isDisabled': false,
-              'isLocked': false,
-            },
-          ],
-        };
+    test('parses availableWorkspaces from WorkspaceChoiceDto field names '
+        '(tenantId/tenantName -- WorkspaceChoiceDto.cs:53-58) when present, '
+        'even though no coach code path populates this today', () {
+      final body = {
+        ..._successBody,
+        'requiresWorkspaceSelection': true,
+        'availableWorkspaces': [
+          {
+            'tenantId': 'enc-tenant-1',
+            'tenantCode': 'acme',
+            'tenantName': 'Acme Academy',
+            'isPlatformAdmin': false,
+            'isActivated': true,
+            'isDisabled': false,
+            'isLocked': false,
+          },
+        ],
+      };
 
-        final response = LoginResponse.fromJson(body);
-        expect(response.requiresWorkspaceSelection, isTrue);
-        expect(response.availableWorkspaces, hasLength(1));
-        expect(response.availableWorkspaces.single.id, 'enc-tenant-1');
-        expect(response.availableWorkspaces.single.name, 'Acme Academy');
-        expect(response.availableWorkspaces.single.isLocked, isFalse);
-        expect(response.availableWorkspaces.single.isDisabled, isFalse);
-      },
-    );
+      final response = LoginResponse.fromJson(body);
+      expect(response.requiresWorkspaceSelection, isTrue);
+      expect(response.availableWorkspaces, hasLength(1));
+      expect(response.availableWorkspaces.single.id, 'enc-tenant-1');
+      expect(response.availableWorkspaces.single.name, 'Acme Academy');
+      expect(response.availableWorkspaces.single.isLocked, isFalse);
+      expect(response.availableWorkspaces.single.isDisabled, isFalse);
+    });
   });
 
   group('LoginRequest.toJson', () {
-    test(
-      'serializes to the real LoginRequest shape (LoginRequest.cs:8-12): '
-      'username/password/deviceInfo, no deviceId/deviceName split',
-      () {
-        const request = LoginRequest(
-          username: 'coach@example.com',
-          password: 's3cret!',
-          deviceInfo: 'iOS 18 - iPhone 15 Pro',
-        );
+    test('serializes to the real LoginRequest shape (LoginRequest.cs:8-12): '
+        'username/password/deviceInfo, no deviceId/deviceName split', () {
+      const request = LoginRequest(
+        username: 'coach@example.com',
+        password: 's3cret!',
+        deviceInfo: 'iOS 18 - iPhone 15 Pro',
+      );
 
-        expect(request.toJson(), {
-          'username': 'coach@example.com',
-          'password': 's3cret!',
-          'deviceInfo': 'iOS 18 - iPhone 15 Pro',
-        });
-      },
-    );
+      expect(request.toJson(), {
+        'username': 'coach@example.com',
+        'password': 's3cret!',
+        'deviceInfo': 'iOS 18 - iPhone 15 Pro',
+      });
+    });
 
     test('deviceInfo is optional (backend field is nullable string?)', () {
       const request = LoginRequest(

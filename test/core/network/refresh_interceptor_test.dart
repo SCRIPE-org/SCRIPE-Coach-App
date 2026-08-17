@@ -112,8 +112,10 @@ class _RecordingErrorHandler extends ErrorInterceptorHandler {
   void resolve(Response<dynamic> response) => resolved = response;
 
   @override
-  void reject(DioException error, [bool callFollowingErrorInterceptor = false]) =>
-      rejected = error;
+  void reject(
+    DioException error, [
+    bool callFollowingErrorInterceptor = false,
+  ]) => rejected = error;
 
   @override
   void next(DioException error) => passedThrough = error;
@@ -183,9 +185,8 @@ void main() {
   }) {
     final mainAdapter = _FakeAdapter(
       mainHandler ??
-          (_) async => _jsonBody(401, <String, dynamic>{
-            'errorCode': 'SESSION_EXPIRED',
-          }),
+          (_) async =>
+              _jsonBody(401, <String, dynamic>{'errorCode': 'SESSION_EXPIRED'}),
     );
     final replayAdapter = _FakeAdapter(
       replayHandler ??
@@ -235,7 +236,10 @@ void main() {
 
       final responses = await Future.wait(<Future<Response<dynamic>>>[
         for (var i = 0; i < 5; i++)
-          stack.dio.get<dynamic>('/burst/$i', options: stampedOptions('stale-access')),
+          stack.dio.get<dynamic>(
+            '/burst/$i',
+            options: stampedOptions('stale-access'),
+          ),
       ]);
 
       expect(refresher.callCount, 1, reason: 'refresh must be single-flight');
@@ -290,36 +294,38 @@ void main() {
       },
     );
 
-    test('a settled flight leaves the rotated refresh token in the vault',
-        () async {
-      // `AuthTokenRefresher` is contractually required to read the refresh
-      // token fresh from the vault on every call, precisely so the serial
-      // second flight below sends the *rotated* token. That contract is only
-      // satisfiable if this interceptor has already persisted the rotation
-      // before its flight settles -- which is what this pins down. A
-      // refresher that cached the token instead would replay the revoked one
-      // and earn a SESSION_REVOKED logout from the other side of the
-      // interface.
-      final seenRefreshTokens = <String>[];
-      final refresher = _FakeRefresher((call) async {
-        final current = await vault.readSession();
-        seenRefreshTokens.add(current!.refreshToken);
-        return _tokens('fresh-$call', refreshToken: 'rotated-$call');
-      });
-      final stack = buildStack(refresher: refresher);
+    test(
+      'a settled flight leaves the rotated refresh token in the vault',
+      () async {
+        // `AuthTokenRefresher` is contractually required to read the refresh
+        // token fresh from the vault on every call, precisely so the serial
+        // second flight below sends the *rotated* token. That contract is only
+        // satisfiable if this interceptor has already persisted the rotation
+        // before its flight settles -- which is what this pins down. A
+        // refresher that cached the token instead would replay the revoked one
+        // and earn a SESSION_REVOKED logout from the other side of the
+        // interface.
+        final seenRefreshTokens = <String>[];
+        final refresher = _FakeRefresher((call) async {
+          final current = await vault.readSession();
+          seenRefreshTokens.add(current!.refreshToken);
+          return _tokens('fresh-$call', refreshToken: 'rotated-$call');
+        });
+        final stack = buildStack(refresher: refresher);
 
-      await stack.dio.get<dynamic>(
-        '/first',
-        options: stampedOptions('stale-access'),
-      );
-      await stack.dio.get<dynamic>(
-        '/second',
-        options: stampedOptions('fresh-1'),
-      );
+        await stack.dio.get<dynamic>(
+          '/first',
+          options: stampedOptions('stale-access'),
+        );
+        await stack.dio.get<dynamic>(
+          '/second',
+          options: stampedOptions('fresh-1'),
+        );
 
-      expect(refresher.callCount, 2);
-      expect(seenRefreshTokens, <String>['refresh', 'rotated-1']);
-    });
+        expect(refresher.callCount, 2);
+        expect(seenRefreshTokens, <String>['refresh', 'rotated-1']);
+      },
+    );
 
     test('a later 401 refreshes again once the first flight settled', () async {
       final refresher = _FakeRefresher(
@@ -327,12 +333,18 @@ void main() {
       );
       final stack = buildStack(refresher: refresher);
 
-      await stack.dio.get<dynamic>('/first', options: stampedOptions('stale-access'));
+      await stack.dio.get<dynamic>(
+        '/first',
+        options: stampedOptions('stale-access'),
+      );
       expect(refresher.callCount, 1);
 
       // A genuinely later request, stamped with the token the first refresh
       // produced: not stale, so it must start a *new* flight.
-      await stack.dio.get<dynamic>('/second', options: stampedOptions('fresh-1'));
+      await stack.dio.get<dynamic>(
+        '/second',
+        options: stampedOptions('fresh-1'),
+      );
       expect(refresher.callCount, 2);
     });
   });
@@ -400,13 +412,20 @@ void main() {
 
       final results = await settleAll(<Future<Object?>>[
         for (var i = 0; i < 5; i++)
-          stack.dio.get<dynamic>('/burst/$i', options: stampedOptions('stale-access')),
+          stack.dio.get<dynamic>(
+            '/burst/$i',
+            options: stampedOptions('stale-access'),
+          ),
       ]);
 
       expect(refresher.callCount, 1);
       expect(state.clearCount, 1);
       expect(state.session, isNull);
-      expect(expiredSignals, 1, reason: 'one logout signal, not one per request');
+      expect(
+        expiredSignals,
+        1,
+        reason: 'one logout signal, not one per request',
+      );
       for (final result in results) {
         expect(result, isA<DioException>());
         expect(ErrorMapper.map(result), isA<UnauthorizedException>());
@@ -472,7 +491,10 @@ void main() {
       final stack = buildStack(refresher: refresher);
 
       final results = await settleAll(<Future<Object?>>[
-        stack.dio.get<dynamic>('/blip', options: stampedOptions('stale-access')),
+        stack.dio.get<dynamic>(
+          '/blip',
+          options: stampedOptions('stale-access'),
+        ),
       ]);
 
       expect(refresher.callCount, 1);
@@ -482,25 +504,30 @@ void main() {
       expect(ErrorMapper.map(results.single), isA<NetworkException>());
     });
 
-    test('a deactivated account rejects without the generic expiry signal',
-        () async {
-      final refresher = _FakeRefresher(
-        (_) async => throw const UnauthorizedException(
-          code: 'AUTH_ACCOUNT_DEACTIVATED',
-        ),
-      );
-      final stack = buildStack(refresher: refresher);
+    test(
+      'a deactivated account rejects without the generic expiry signal',
+      () async {
+        final refresher = _FakeRefresher(
+          (_) async => throw const UnauthorizedException(
+            code: 'AUTH_ACCOUNT_DEACTIVATED',
+          ),
+        );
+        final stack = buildStack(refresher: refresher);
 
-      final results = await settleAll(<Future<Object?>>[
-        stack.dio.get<dynamic>('/dead', options: stampedOptions('stale-access')),
-      ]);
+        final results = await settleAll(<Future<Object?>>[
+          stack.dio.get<dynamic>(
+            '/dead',
+            options: stampedOptions('stale-access'),
+          ),
+        ]);
 
-      final mapped = ErrorMapper.map(results.single);
-      expect(mapped, isA<UnauthorizedException>());
-      expect(mapped.code, 'AUTH_ACCOUNT_DEACTIVATED');
-      expect(expiredSignals, 0, reason: 'AuthBloc drives the purge branch');
-      expect(state.clearCount, 1);
-    });
+        final mapped = ErrorMapper.map(results.single);
+        expect(mapped, isA<UnauthorizedException>());
+        expect(mapped.code, 'AUTH_ACCOUNT_DEACTIVATED');
+        expect(expiredSignals, 0, reason: 'AuthBloc drives the purge branch');
+        expect(state.clearCount, 1);
+      },
+    );
   });
 
   group('requests this interceptor must not touch', () {
@@ -513,7 +540,10 @@ void main() {
       );
 
       final results = await settleAll(<Future<Object?>>[
-        stack.dio.get<dynamic>('/boom', options: stampedOptions('stale-access')),
+        stack.dio.get<dynamic>(
+          '/boom',
+          options: stampedOptions('stale-access'),
+        ),
       ]);
 
       expect(refresher.callCount, 0);
@@ -526,8 +556,9 @@ void main() {
       final refresher = _FakeRefresher((_) async => fail('no refresh'));
       final stack = buildStack(
         refresher: refresher,
-        mainHandler: (_) async =>
-            _jsonBody(401, <String, dynamic>{'errorCode': 'INVALID_CREDENTIALS'}),
+        mainHandler: (_) async => _jsonBody(401, <String, dynamic>{
+          'errorCode': 'INVALID_CREDENTIALS',
+        }),
       );
 
       final results = await settleAll(<Future<Object?>>[
@@ -548,7 +579,10 @@ void main() {
       final stack = buildStack(refresher: refresher);
 
       final results = await settleAll(<Future<Object?>>[
-        stack.dio.get<dynamic>('/orphan', options: stampedOptions('stale-access')),
+        stack.dio.get<dynamic>(
+          '/orphan',
+          options: stampedOptions('stale-access'),
+        ),
       ]);
 
       expect(refresher.callCount, 0);
@@ -556,46 +590,58 @@ void main() {
       expect(ErrorMapper.map(results.single), isA<UnauthorizedException>());
     });
 
-    test('AUTH_ACCOUNT_DEACTIVATED on the original 401 skips refresh', () async {
-      final refresher = _FakeRefresher((_) async => fail('no refresh'));
-      final stack = buildStack(
-        refresher: refresher,
-        mainHandler: (_) async => _jsonBody(401, <String, dynamic>{
-          'errorCode': 'AUTH_ACCOUNT_DEACTIVATED',
-        }),
-      );
+    test(
+      'AUTH_ACCOUNT_DEACTIVATED on the original 401 skips refresh',
+      () async {
+        final refresher = _FakeRefresher((_) async => fail('no refresh'));
+        final stack = buildStack(
+          refresher: refresher,
+          mainHandler: (_) async => _jsonBody(401, <String, dynamic>{
+            'errorCode': 'AUTH_ACCOUNT_DEACTIVATED',
+          }),
+        );
 
-      final results = await settleAll(<Future<Object?>>[
-        stack.dio.get<dynamic>('/dead', options: stampedOptions('stale-access')),
-      ]);
+        final results = await settleAll(<Future<Object?>>[
+          stack.dio.get<dynamic>(
+            '/dead',
+            options: stampedOptions('stale-access'),
+          ),
+        ]);
 
-      expect(refresher.callCount, 0);
-      final mapped = ErrorMapper.map(results.single);
-      expect(mapped, isA<UnauthorizedException>());
-      expect(mapped.code, 'AUTH_ACCOUNT_DEACTIVATED');
-      expect(expiredSignals, 0);
-    });
+        expect(refresher.callCount, 0);
+        final mapped = ErrorMapper.map(results.single);
+        expect(mapped, isA<UnauthorizedException>());
+        expect(mapped.code, 'AUTH_ACCOUNT_DEACTIVATED');
+        expect(expiredSignals, 0);
+      },
+    );
   });
 
   group('replay', () {
-    test('a replay that fails again surfaces without a second refresh', () async {
-      final refresher = _FakeRefresher(
-        (_) async => _tokens('fresh-access', refreshToken: 'fresh-refresh'),
-      );
-      final stack = buildStack(
-        refresher: refresher,
-        replayHandler: (_) async =>
-            _jsonBody(401, <String, dynamic>{'errorCode': 'SESSION_EXPIRED'}),
-      );
+    test(
+      'a replay that fails again surfaces without a second refresh',
+      () async {
+        final refresher = _FakeRefresher(
+          (_) async => _tokens('fresh-access', refreshToken: 'fresh-refresh'),
+        );
+        final stack = buildStack(
+          refresher: refresher,
+          replayHandler: (_) async =>
+              _jsonBody(401, <String, dynamic>{'errorCode': 'SESSION_EXPIRED'}),
+        );
 
-      final results = await settleAll(<Future<Object?>>[
-        stack.dio.get<dynamic>('/loop', options: stampedOptions('stale-access')),
-      ]);
+        final results = await settleAll(<Future<Object?>>[
+          stack.dio.get<dynamic>(
+            '/loop',
+            options: stampedOptions('stale-access'),
+          ),
+        ]);
 
-      expect(refresher.callCount, 1, reason: 'no refresh/replay loop');
-      expect(stack.replayAdapter.requests, hasLength(1));
-      expect(ErrorMapper.map(results.single), isA<UnauthorizedException>());
-    });
+        expect(refresher.callCount, 1, reason: 'no refresh/replay loop');
+        expect(stack.replayAdapter.requests, hasLength(1));
+        expect(ErrorMapper.map(results.single), isA<UnauthorizedException>());
+      },
+    );
 
     test('replays a multipart body with a cloned FormData', () async {
       final refresher = _FakeRefresher(

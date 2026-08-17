@@ -58,66 +58,71 @@ const _successBody = <String, dynamic>{
 
 void main() {
   group('AuthApi.login', () {
-    test(
-      'POSTs /auth/user/login with the LoginRequest shape and parses the '
-      'response',
-      () async {
-        final adapter = _FakeAdapter((_) async => (200, _successBody));
-        final api = _buildApi(adapter);
+    test('POSTs /auth/user/login with the LoginRequest shape and parses the '
+        'response', () async {
+      final adapter = _FakeAdapter((_) async => (200, _successBody));
+      final api = _buildApi(adapter);
 
-        final response = await api.login(
-          const LoginRequest(
-            username: 'coach1',
-            password: 'secret',
-            deviceInfo: 'iOS - iPhone',
-          ),
-        );
+      final response = await api.login(
+        const LoginRequest(
+          username: 'coach1',
+          password: 'secret',
+          deviceInfo: 'iOS - iPhone',
+        ),
+      );
 
-        expect(adapter.requests, hasLength(1));
-        expect(adapter.requests.single.path, '/auth/user/login');
-        expect(adapter.requests.single.method, 'POST');
-        expect(adapter.requests.single.data, {
-          'username': 'coach1',
-          'password': 'secret',
-          'deviceInfo': 'iOS - iPhone',
-        });
-        expect(response.accessToken, 'access-abc');
-        expect(response.requires2fa, isFalse);
-      },
-    );
+      expect(adapter.requests, hasLength(1));
+      expect(adapter.requests.single.path, '/auth/user/login');
+      expect(adapter.requests.single.method, 'POST');
+      expect(adapter.requests.single.data, {
+        'username': 'coach1',
+        'password': 'secret',
+        'deviceInfo': 'iOS - iPhone',
+      });
+      expect(response.accessToken, 'access-abc');
+      expect(response.requires2fa, isFalse);
+    });
 
-    test(
-      'a 401 with AUTH_ACCOUNT_LOCKED throws UnauthorizedException carrying '
-      'that code',
-      () async {
-        final adapter = _FakeAdapter(
-          (_) async => (401, {
+    test('a 401 with AUTH_ACCOUNT_LOCKED throws UnauthorizedException carrying '
+        'that code', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (
+          401,
+          {
             'statusCode': 401,
             'errorCode': 'AUTH_ACCOUNT_LOCKED',
             'message': 'Account locked',
-          }),
+          },
+        ),
+      );
+      final api = _buildApi(adapter);
+
+      AppException? thrown;
+      try {
+        await api.login(
+          const LoginRequest(username: 'coach1', password: 'wrong'),
         );
-        final api = _buildApi(adapter);
+      } on AppException catch (e) {
+        thrown = e;
+      }
 
-        AppException? thrown;
-        try {
-          await api.login(
-            const LoginRequest(username: 'coach1', password: 'wrong'),
-          );
-        } on AppException catch (e) {
-          thrown = e;
-        }
-
-        expect(thrown, isA<UnauthorizedException>());
-        expect(thrown!.code, 'AUTH_ACCOUNT_LOCKED');
-      },
-    );
+      expect(thrown, isA<UnauthorizedException>());
+      expect(thrown!.code, 'AUTH_ACCOUNT_LOCKED');
+    });
 
     test(
       'a 2FA-required response carries requires2fa=true and empty tokens',
       () async {
         final adapter = _FakeAdapter(
-          (_) async => (200, {..._successBody, 'requires2FA': true, 'accessToken': '', 'refreshToken': ''}),
+          (_) async => (
+            200,
+            {
+              ..._successBody,
+              'requires2FA': true,
+              'accessToken': '',
+              'refreshToken': '',
+            },
+          ),
         );
         final api = _buildApi(adapter);
 
@@ -132,35 +137,35 @@ void main() {
   });
 
   group('AuthApi.submit2fa', () {
-    test(
-      'POSTs /auth/user/2fa/verify with identifier/password/code',
-      () async {
-        final adapter = _FakeAdapter((_) async => (200, _successBody));
-        final api = _buildApi(adapter);
+    test('POSTs /auth/user/2fa/verify with identifier/password/code', () async {
+      final adapter = _FakeAdapter((_) async => (200, _successBody));
+      final api = _buildApi(adapter);
 
-        final response = await api.submit2fa(
-          identifier: 'coach1',
-          password: 'secret',
-          code: '123456',
-        );
+      final response = await api.submit2fa(
+        identifier: 'coach1',
+        password: 'secret',
+        code: '123456',
+      );
 
-        expect(adapter.requests.single.path, '/auth/user/2fa/verify');
-        expect(adapter.requests.single.data, {
-          'identifier': 'coach1',
-          'password': 'secret',
-          'code': '123456',
-        });
-        expect(response.accessToken, 'access-abc');
-      },
-    );
+      expect(adapter.requests.single.path, '/auth/user/2fa/verify');
+      expect(adapter.requests.single.data, {
+        'identifier': 'coach1',
+        'password': 'secret',
+        'code': '123456',
+      });
+      expect(response.accessToken, 'access-abc');
+    });
 
     test('an invalid code throws with the backend errorCode', () async {
       final adapter = _FakeAdapter(
-        (_) async => (422, {
-          'statusCode': 422,
-          'errorCode': 'TWO_FACTOR_INVALID_CODE',
-          'message': 'Invalid code',
-        }),
+        (_) async => (
+          422,
+          {
+            'statusCode': 422,
+            'errorCode': 'TWO_FACTOR_INVALID_CODE',
+            'message': 'Invalid code',
+          },
+        ),
       );
       final api = _buildApi(adapter);
 
@@ -181,35 +186,46 @@ void main() {
   });
 
   group('AuthApi.logout', () {
-    test('POSTs /auth/user/logout with the refresh token and returns', () async {
-      final adapter = _FakeAdapter((_) async => (204, const <String, dynamic>{}));
-      final api = _buildApi(adapter);
+    test(
+      'POSTs /auth/user/logout with the refresh token and returns',
+      () async {
+        final adapter = _FakeAdapter(
+          (_) async => (204, const <String, dynamic>{}),
+        );
+        final api = _buildApi(adapter);
 
-      await api.logout('refresh-abc');
+        await api.logout('refresh-abc');
 
-      expect(adapter.requests.single.path, '/auth/user/logout');
-      expect(adapter.requests.single.data, {'refreshToken': 'refresh-abc'});
-    });
+        expect(adapter.requests.single.path, '/auth/user/logout');
+        expect(adapter.requests.single.data, {'refreshToken': 'refresh-abc'});
+      },
+    );
 
-    test('a 401 during logout still surfaces as UnauthorizedException', () async {
-      final adapter = _FakeAdapter(
-        (_) async => (401, {
-          'statusCode': 401,
-          'errorCode': 'SESSION_EXPIRED',
-          'message': 'Session expired',
-        }),
-      );
-      final api = _buildApi(adapter);
+    test(
+      'a 401 during logout still surfaces as UnauthorizedException',
+      () async {
+        final adapter = _FakeAdapter(
+          (_) async => (
+            401,
+            {
+              'statusCode': 401,
+              'errorCode': 'SESSION_EXPIRED',
+              'message': 'Session expired',
+            },
+          ),
+        );
+        final api = _buildApi(adapter);
 
-      AppException? thrown;
-      try {
-        await api.logout('dead-token');
-      } on AppException catch (e) {
-        thrown = e;
-      }
+        AppException? thrown;
+        try {
+          await api.logout('dead-token');
+        } on AppException catch (e) {
+          thrown = e;
+        }
 
-      expect(thrown, isA<UnauthorizedException>());
-      expect(thrown!.code, 'SESSION_EXPIRED');
-    });
+        expect(thrown, isA<UnauthorizedException>());
+        expect(thrown!.code, 'SESSION_EXPIRED');
+      },
+    );
   });
 }
