@@ -290,6 +290,37 @@ void main() {
       },
     );
 
+    test('a settled flight leaves the rotated refresh token in the vault',
+        () async {
+      // `AuthTokenRefresher` is contractually required to read the refresh
+      // token fresh from the vault on every call, precisely so the serial
+      // second flight below sends the *rotated* token. That contract is only
+      // satisfiable if this interceptor has already persisted the rotation
+      // before its flight settles -- which is what this pins down. A
+      // refresher that cached the token instead would replay the revoked one
+      // and earn a SESSION_REVOKED logout from the other side of the
+      // interface.
+      final seenRefreshTokens = <String>[];
+      final refresher = _FakeRefresher((call) async {
+        final current = await vault.readSession();
+        seenRefreshTokens.add(current!.refreshToken);
+        return _tokens('fresh-$call', refreshToken: 'rotated-$call');
+      });
+      final stack = buildStack(refresher: refresher);
+
+      await stack.dio.get<dynamic>(
+        '/first',
+        options: stampedOptions('stale-access'),
+      );
+      await stack.dio.get<dynamic>(
+        '/second',
+        options: stampedOptions('fresh-1'),
+      );
+
+      expect(refresher.callCount, 2);
+      expect(seenRefreshTokens, <String>['refresh', 'rotated-1']);
+    });
+
     test('a later 401 refreshes again once the first flight settled', () async {
       final refresher = _FakeRefresher(
         (call) async => _tokens('fresh-$call', refreshToken: 'refresh-$call'),
@@ -384,6 +415,52 @@ void main() {
       expect(first.error, isA<UnauthorizedException>());
       expect((first.error! as UnauthorizedException).code, 'SESSION_REVOKED');
     });
+
+    test(
+      'signals expiry once even when onError bodies overlap (queue bypassed)',
+      () async {
+        // The dio-level burst above only *looks* like "once": the first
+        // caller empties the vault, so the queued ones bail at the
+        // no-session guard before they could signal. Here all five bodies
+        // are already past their vault read and joined to the same failing
+        // flight -- so the logout has to be raised by the flight itself, not
+        // decided independently by each caller. This overlap is reachable in
+        // production: dio releases the error-queue slot on `CancelToken`
+        // cancellation without completing the handler.
+        final refresher = _FakeRefresher((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          throw const UnauthorizedException(code: 'SESSION_REVOKED');
+        });
+        final stack = buildStack(refresher: refresher);
+
+        final handlers = List<_RecordingErrorHandler>.generate(
+          5,
+          (_) => _RecordingErrorHandler(),
+        );
+        await Future.wait(<Future<void>>[
+          for (final handler in handlers)
+            stack.interceptor.onError(
+              _unauthorized(stampedToken: 'stale-access'),
+              handler,
+            ),
+        ]);
+
+        expect(refresher.callCount, 1);
+        expect(state.clearCount, 1, reason: 'one flight, one session clear');
+        expect(expiredSignals, 1, reason: 'one flight, one logout signal');
+        expect(state.session, isNull);
+        for (final handler in handlers) {
+          expect(handler.resolved, isNull);
+          final rejected = handler.rejected;
+          expect(rejected, isNotNull);
+          expect(rejected!.error, isA<UnauthorizedException>());
+          expect(
+            (rejected.error! as UnauthorizedException).code,
+            'SESSION_REVOKED',
+          );
+        }
+      },
+    );
 
     test('a transient network failure does not log the coach out', () async {
       // Deliberate divergence from "any error logs out": this is an

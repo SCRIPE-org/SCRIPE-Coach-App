@@ -21,10 +21,23 @@ import 'package:scripe_coach/core/auth/token_vault.dart';
 ///      active handler is the one awaiting this call, so an error dispatched
 ///      into that same queue would wait forever behind the request waiting
 ///      for it.
+/// - **Read the refresh token fresh from the vault on every call.** Never
+///   capture it in a constructor, a field, or a closure. The interceptor
+///   guarantees at most one flight at a time, but flights do happen in
+///   series -- a later 401 legitimately triggers a second one -- and the
+///   only reason that is safe is that each call picks up the token the
+///   previous flight rotated *to*. An implementation holding a captured
+///   string would send an already-revoked token on its second call and get
+///   `SESSION_REVOKED`, recreating the exact spurious logout the
+///   interceptor's guards exist to prevent, from this side of the
+///   interface. Concretely: take a `TokenVault` (or another re-reader) in
+///   the constructor, never a refresh-token `String`.
 /// - **Do not persist the result.** Returning it lets the interceptor make
 ///   refresh-then-save a single critical section, which is what stops a
 ///   concurrent 401 from reading a not-yet-updated vault and refreshing a
-///   second time.
+///   second time. The same critical section is what makes the
+///   read-fresh rule above satisfiable: the rotated token is in the vault
+///   before the flight settles.
 /// - **Throw `UnauthorizedException` carrying the backend `code`** (e.g.
 ///   `SESSION_REVOKED`, `SESSION_INVALID_TOKEN`, `SESSION_EXPIRED`,
 ///   `AUTH_ACCOUNT_DEACTIVATED`) when the server rejects the refresh token.

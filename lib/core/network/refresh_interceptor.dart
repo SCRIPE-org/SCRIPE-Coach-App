@@ -41,11 +41,14 @@ import 'package:scripe_coach/core/network/error_mapper.dart';
 ///    then assigning -- leaves exactly the window this class exists to
 ///    close.
 ///
-/// The shared future spans refresh **and** persistence (see
-/// [_refreshAndPersist]): it is cleared only once the new token is in the
-/// vault, so a late-arriving 401 either joins the flight or reads a vault
-/// that already holds the new token. Clearing it between the network call
-/// and the write would reopen the race on the staleness guard's read.
+/// The shared future spans refresh **and** persistence (see [_runFlight]):
+/// it is cleared only once the new token is in the vault, so a late-arriving
+/// 401 either joins the flight or reads a vault that already holds the new
+/// token. Clearing it between the network call and the write would reopen
+/// the race on the staleness guard's read. A failed flight likewise owns the
+/// hard logout it implies, so the session is cleared and
+/// `onSessionExpired` raised exactly once however many 401s were waiting on
+/// it.
 ///
 /// ## Wiring requirements
 ///
@@ -131,7 +134,7 @@ class RefreshInterceptor extends QueuedInterceptor {
     try {
       refreshed = await _refreshOnce();
     } catch (error) {
-      await _failRefresh(err, error, handler);
+      _rejectFailedRefresh(err, error, handler);
       return;
     }
 
@@ -150,7 +153,7 @@ class RefreshInterceptor extends QueuedInterceptor {
     final inFlight = _inFlight;
     if (inFlight != null) return inFlight;
 
-    final started = _refreshAndPersist();
+    final started = _runFlight();
     _inFlight = started;
 
     // Release the slot once the flight settles, either way. Attaching an
@@ -167,17 +170,57 @@ class RefreshInterceptor extends QueuedInterceptor {
     return started;
   }
 
-  /// One refresh round trip plus the write that makes its result visible to
-  /// the staleness guard. Both live inside the shared future on purpose --
-  /// see the class doc.
-  Future<SessionTokens> _refreshAndPersist() async {
-    final refreshed = await _refresher.refresh();
-    await _vault.saveSession(
-      accessToken: refreshed.accessToken,
-      refreshToken: refreshed.refreshToken,
-      accessExpiresAt: refreshed.accessExpiresAt,
-    );
-    return refreshed;
+  /// The entire critical section, run **exactly once per flight** no matter
+  /// how many 401s joined it: the refresh round trip, the write that makes
+  /// its result visible to the staleness guard, and -- when the server
+  /// rejects the refresh token -- the single hard logout that implies.
+  ///
+  /// The logout lives here rather than in each awaiting caller on purpose.
+  /// Letting every joined caller decide for itself makes "exactly once" a
+  /// side effect of the first caller's `clearSession()` emptying the vault
+  /// so the others bail at the no-session guard -- which stops being true in
+  /// both of the ways this class already has to survive: overlapping handler
+  /// bodies (dio releases the error-queue slot on `CancelToken` cancellation
+  /// without completing the handler, so N callers can be past their vault
+  /// read and awaiting the same flight), and a `clearSession()` that throws,
+  /// leaving the old token readable for everyone behind it. Here it is
+  /// structural: one flight body, one clear, one signal.
+  Future<SessionTokens> _runFlight() async {
+    try {
+      final refreshed = await _refresher.refresh();
+      await _vault.saveSession(
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken,
+        accessExpiresAt: refreshed.accessExpiresAt,
+      );
+      return refreshed;
+    } catch (error) {
+      final failure = _asAppException(error);
+      if (failure is UnauthorizedException) {
+        await _abandonSession(failure);
+      }
+      // Every awaiting caller still sees the original failure and shapes its
+      // own rejection from it -- only the session-wide side effects are
+      // centralized here.
+      rethrow;
+    }
+  }
+
+  /// The one hard logout per failed flight.
+  Future<void> _abandonSession(UnauthorizedException failure) async {
+    // The refresh token is dead (`SESSION_REVOKED`, `SESSION_EXPIRED`,
+    // `SESSION_INVALID_TOKEN`, deactivated account, ...). Whatever is left
+    // in the vault is unusable.
+    await _clearSessionQuietly();
+
+    // A deactivated account deliberately does not raise the generic expiry
+    // signal: that one drives an ordinary logout, while this branch needs
+    // the stronger purge `AuthBloc` runs off the typed error the callers
+    // reject with. Raising both would race a plain logout against the purge
+    // and could leave local data behind on a deactivated account's device.
+    if (failure.code != accountDeactivatedCode) {
+      _signalExpiredQuietly();
+    }
   }
 
   void _clearInFlight(Future<SessionTokens> started) {
@@ -193,11 +236,11 @@ class RefreshInterceptor extends QueuedInterceptor {
     String accessToken,
     ErrorInterceptorHandler handler,
   ) async {
+    final Response<dynamic> response;
     try {
-      final response = await _replayClient.fetch<dynamic>(
+      response = await _replayClient.fetch<dynamic>(
         _replayOptions(err.requestOptions, accessToken),
       );
-      handler.resolve(response);
     } catch (error, stackTrace) {
       // A replay that fails again (including a second 401) is reported as
       // it is. It cannot re-enter this interceptor -- [_replayClient] does
@@ -211,7 +254,13 @@ class RefreshInterceptor extends QueuedInterceptor {
                 stackTrace: stackTrace,
               ),
       );
+      return;
     }
+
+    // Outside the catch on purpose: dio throws `StateError` on a
+    // double-completed handler, and resolving inside the block above would
+    // route that into `reject`, which throws again and escapes uncaught.
+    handler.resolve(response);
   }
 
   RequestOptions _replayOptions(RequestOptions original, String accessToken) {
@@ -238,25 +287,27 @@ class RefreshInterceptor extends QueuedInterceptor {
     return options;
   }
 
-  /// Decides what a failed refresh means and ends the request accordingly.
+  /// Shapes one caller's rejection from a failed flight. Carries no session
+  /// side effects -- [_runFlight] already raised those exactly once.
   ///
   /// Only an [UnauthorizedException] -- the server actually rejecting the
-  /// refresh token -- is a hard logout. A transport failure (offline,
-  /// timeout, 5xx) proves nothing about the session's validity, and this is
-  /// an offline-first app: logging a coach out over a connectivity blip, or
-  /// logging out every coach at once over one bad deploy of the refresh
-  /// endpoint, is a far worse failure than surfacing a network error.
+  /// refresh token -- means the session is gone. A transport failure
+  /// (offline, timeout, 5xx) proves nothing about the session's validity,
+  /// and this is an offline-first app: logging a coach out over a
+  /// connectivity blip, or logging out every coach at once over one bad
+  /// deploy of the refresh endpoint, is a far worse failure than surfacing a
+  /// network error.
   ///
   /// A [StorageException] from persisting a *successful* refresh lands in
   /// the same transient branch, and self-corrects: the vault still holds the
   /// token the server has now revoked, so the next 401 refreshes again, gets
   /// the server's own `SESSION_REVOKED` verdict, and logs out properly --
   /// one round trip instead of a logout triggered by a disk hiccup.
-  Future<void> _failRefresh(
+  void _rejectFailedRefresh(
     DioException err,
     Object error,
     ErrorInterceptorHandler handler,
-  ) async {
+  ) {
     final failure = _asAppException(error);
 
     if (failure is! UnauthorizedException) {
@@ -272,30 +323,19 @@ class RefreshInterceptor extends QueuedInterceptor {
       return;
     }
 
-    // The refresh token is dead (`SESSION_REVOKED`, `SESSION_EXPIRED`,
-    // `SESSION_INVALID_TOKEN`, deactivated account, ...). Whatever is left
-    // in the vault is unusable.
-    await _clearSessionQuietly();
-
-    // A deactivated account deliberately does not raise the generic expiry
-    // signal: that one drives an ordinary logout, while this branch needs
-    // the stronger purge `AuthBloc` runs off the typed error below. Raising
-    // both would race a plain logout against the purge and could leave local
-    // data behind on a deactivated account's device.
-    if (failure.code != accountDeactivatedCode) {
-      _signalExpiredQuietly();
-    }
-
     handler.reject(_rejection(err, failure));
   }
 
   Future<void> _clearSessionQuietly() async {
     try {
       await _vault.clearSession();
-    } on AppException {
-      // Best effort. Secure storage can fail to delete (see TokenVault's
-      // failure doctrine); the logout still has to be reported, because
-      // leaving the caller believing it is authenticated would be worse.
+    } catch (_) {
+      // Best effort, and deliberately catching everything rather than just
+      // AppException: TokenVault only converts PlatformException, so a
+      // MissingPluginException (or anything else the platform channel
+      // throws) would otherwise escape and abort the logout. The logout
+      // still has to be reported -- leaving the caller believing it is
+      // authenticated would be worse than a failed delete.
     }
   }
 
