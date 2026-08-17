@@ -98,9 +98,9 @@ before a change is considered done.
 `flutter build apk` is currently **blocked on the dev machine this skeleton was built
 on** by a diagnosed, machine-level Windows defect (`WEPollSelectorImpl` /
 `UnixDomainSockets.connect0` "Invalid argument" — an AF_UNIX loopback-socket issue in
-the JVM/Gradle toolchain, reproduced across three independent JDKs and three invocation
-paths). It is **not** an app-code or Gradle-config defect. Full diagnosis is recorded in
-`.superpowers/sdd/2026-08-16-skeleton-implementation-plan/progress.md`.
+the JVM/Gradle toolchain, reproduced across three independent JDKs and four remediation
+attempts). It is **not** an app-code or Gradle-config defect. Full diagnosis:
+`docs/architecture/known-issues.md`.
 
 Standing policy while that's unresolved on this machine: `flutter analyze` +
 `flutter test` are the authoritative **local** gate. `flutter build apk` is deferred to
@@ -115,10 +115,15 @@ not a required one.
 
 - Architecture design spec: `docs/architecture/2026-08-16-coach-app-architecture-design.md`
   (ratified decisions, layering, auth/sync protocol, edge-case matrix — §20 of that doc
-  is mapped test-by-test in `docs/architecture/edge-case-verification.md`).
-- Implementation plan: `docs/plans/2026-08-16-skeleton-implementation-plan.md`.
-- Per-task execution record (briefs, reports, review diffs, the running SDD ledger):
-  `.superpowers/sdd/2026-08-16-skeleton-implementation-plan/`.
+  is mapped test-by-test in `docs/architecture/edge-case-verification.md`; §21 tracks
+  open items, §22 records deviations from the original design as they were discovered).
+- Implementation plan: `docs/plans/2026-08-16-skeleton-implementation-plan.md` (each task's
+  "corrected 2026-08-17" notes capture where reality diverged from the initial plan and why).
+- Known issues: `docs/architecture/known-issues.md` (the local build-gate defect, in full).
+- Per-task execution record (briefs, per-task review findings, fix-round history) lived in
+  the gitignored `.superpowers/sdd/` workspace during implementation and was removed once
+  the final whole-branch review closed — the git commit history is the durable record;
+  every task's diff, review outcome, and fix-round is a real commit on this branch.
 
 ## RTL review checklist
 
