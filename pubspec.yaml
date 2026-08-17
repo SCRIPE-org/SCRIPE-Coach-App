@@ -68,6 +68,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
 # Routes package:sqlite3's native asset build hook through the
 # SQLite3MultipleCiphers build instead of the plain sqlite3 build, so the
@@ -84,6 +85,20 @@ hooks:
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
+
+# Generates Android/iOS launcher icons from the canonical SCRIPE brand mark
+# (see assets/branding/source/ -- copied byte-for-byte from SCRIPE-Frontend's
+# public/brand/, never redrawn or regenerated). #050506 is the Void/darkest
+# canvas token from SCRIPE-Frontend/DESIGN.md SS2.1, matching the background
+# the web app uses behind the mark. Run: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/branding/source/app_logo_1024.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#050506"
+  adaptive_icon_foreground: "assets/branding/source/app_logo_1024.png"
+  remove_alpha_ios: true
 
 # The following section is specific to Flutter packages.
 flutter:
