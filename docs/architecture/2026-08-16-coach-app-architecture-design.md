@@ -32,7 +32,7 @@
 
 ### In scope (skeleton slice)
 - Full core foundation: network, auth/session, offline core, device security hooks, DI, routing, theming tokens, l10n, error handling, observability, general widget library.
-- Functional-but-unstyled screens: Splash, Login (full 6-branch logic), Workspace Selection, Must-Change-Password, 2FA entry, Home shell (bottom-nav stub), Settings (locale/theme/logout/about). Every screen carries a `// REDESIGN-PENDING` marker and is built exclusively from the general widget library so the design import is a token/widget swap, not a rewrite.
+- Functional-but-unstyled screens: Splash, Login (5-state auth flow, §7.2 — corrected 2026-08-17, no Workspace Selection or Must-Change-Password screens: no backend support for coaches), 2FA entry, Home shell (bottom-nav stub), Settings (locale/theme/logout/about). Every screen carries a `// REDESIGN-PENDING` marker and is built exclusively from the general widget library so the design import is a token/widget swap, not a rewrite.
 - CI: analyze + test + debug builds.
 
 ### Out of scope (deferred, slots prepared)
@@ -121,15 +121,26 @@ lib/
   - `SESSION_INVALID_TOKEN` / `SESSION_REVOKED` / `SESSION_EXPIRED` from the refresh endpoint → hard logout;
   - `AUTH_ACCOUNT_DEACTIVATED` → hard logout **+ full local purge (§9.4)**.
 
-### 7.2 Login state machine (6 branches, all modeled day 1)
-`AuthBloc` (full Bloc). Events: `AppStarted, LoginSubmitted, TwoFactorSubmitted, WorkspaceSelected, PasswordChangeSubmitted, SessionExpired, SessionRevoked, LogoutRequested, AccountDeactivated`.
-States: `Unknown → Unauthenticated → Authenticating → Requires2FA | RequiresWorkspaceSelection(availableWorkspaces) | MustChangePassword | SubscriptionGrace | Locked | Authenticated`.
-Per-workspace `IsLocked` / `IsDisabled` / `IsPasswordVerified` respected in workspace selection.
+### 7.2 Login state machine (corrected 2026-08-17 — see Task 13 finding below)
+
+**Original premise was wrong for coach users.** The initial design assumed a 6-branch machine (2FA, workspace selection, must-change-password, subscription grace, locked, authenticated), mirroring the deep-research report's read of the Identity module's *admin* login flow. Task 13's implementation traced the real coach-facing contract (`UserAuthController` → `UserLoginCommandHandler`/`VerifyUser2FACommandHandler` → `TokenResponse`) and a second, independent review re-traced it from scratch. Both confirm: `mustChangePassword`, `subscriptionStatus`/`gracePhase`, and `requiresWorkspaceSelection` exist on the shared `TokenResponse` DTO but are set **only** by admin-side handlers — every assignment site in the backend is admin code, with zero coach-side equivalents. `isLocked`/`isDisabled` are not response fields at all. A coach gets exactly one tenant, always. There is no workspace-selection or change-password endpoint reachable by a coach (the admin flow doesn't even have a workspace-selection *endpoint* — it's "re-call login with the chosen tenantId"; change-password is `POST /admins/{id}/change-password`, admin-only).
+
+**Real coach login surface (verified):**
+- `POST /auth/user/login` → success (tokens) | `Requires2FA: true` (empty tokens) | 401 with `errorCode` ∈ `AUTH_INVALID_CREDENTIALS | AUTH_ACCOUNT_LOCKED | AUTH_ACCOUNT_DEACTIVATED`.
+- `POST /auth/user/2fa/verify` → success (tokens) | 422 with `errorCode` ∈ `2FA_INVALID_CODE | 2FA_CODE_ALREADY_USED | 2FA_NOT_ENABLED`.
+- `staySignedIn` is unreachable for coaches (`LoginRequest` has no such field) — coach refresh tokens always expire in 24h regardless of what's sent. Relevant to sizing the offline lease (§8).
+
+**Corrected states — 5, all backend-driven:** `AuthBloc` (full Bloc). Events: `AppStarted, LoginSubmitted, TwoFactorSubmitted, SessionExpired, SessionRevoked, AccountDeactivated, LogoutRequested`.
+States: `AuthUnknown → Unauthenticated({AppException? error}) → Authenticating → Requires2FA → Authenticated`. A failed login/2FA attempt (invalid credentials, account locked, account deactivated, wrong 2FA code, etc.) does **not** produce a separate state — it returns to `Unauthenticated` carrying the typed error for inline display on the same form. `SessionRevoked`/`AccountDeactivated` (mid-session, from §7.1's refresh-failure branching) also route back to `Unauthenticated` after token wipe — there is no persistent "locked" app state; a revoked device just needs to log in again.
+
+**The app's own local inactivity lock (§9.2) is a separate concern, not a sixth AuthBloc branch.** It's driven by `InactivityService` (Task 17) and layered by the router as an overlay/redirect on top of an `Authenticated` session — recoverable via quick re-auth without a new login, unlike a revoked/deactivated session. Do not conflate the two: "locked" in §9.2 means the device is idle; a backend-locked *account* is just a login-error message.
+
+**Dropped from the plan entirely (unreachable, no backend support):** `RequiresWorkspaceSelection`/`WorkspaceSelected` event, `MustChangePassword`/`PasswordChangeSubmitted` event, `SubscriptionGrace`. The corresponding router paths (`/login/workspace`, `/login/change-password`) and screens (workspace selection, change-password) are removed from Tasks 19/21 — see those tasks' briefs. If the backend ever adds coach-side workspace switching or forced password rotation, re-add then; building unreachable states/screens now is speculative scope, not YAGNI.
 
 ### 7.3 Storage & device identity
 - `TokenVault` over **flutter_secure_storage 11.x** — scoped keys only (`access_token`, `refresh_token`, `device_id`, `db_key`). Android Keystore-backed; iOS Keychain **`first_unlock_this_device`, set at v1 and never changed** (changing the accessibility attribute orphans existing items).
 - **Doctrine: secure storage will eventually fail on some device.** Decrypt failure = treat as logged out, re-bootstrap from server. Never store anything unrecoverable in it.
-- `DeviceIdentity`: UUID minted once + model/OS, sent at login; logout calls the revoke endpoint. Revoked session = **hard stop sync, wipe tokens, `Locked` state** (P0 rule: revoked devices must not sync).
+- `DeviceIdentity`: UUID minted once + model/OS, sent at login; logout calls the revoke endpoint. Revoked session = **hard stop sync, wipe tokens, back to `Unauthenticated`** (P0 rule: revoked devices must not sync — not a persistent "locked" state, see §7.2's correction; the device just has to log in again).
 
 ---
 
@@ -231,13 +242,13 @@ AppException
 | Screen | Logic | Visual |
 |---|---|---|
 | Splash | bootstrap: cipher check, token check, route decision | minimal |
-| Login | full 6-branch state machine, validation, error mapping, ar/en | minimal |
-| Workspace selection | list + locked/disabled states | minimal |
-| 2FA entry | code submit, error handling | minimal |
-| Must-change-password | form + policy errors | minimal |
+| Login | 5-state auth flow (§7.2, corrected 2026-08-17), inline error-code messages, validation, ar/en | minimal |
+| 2FA entry | code submit, 3 real error codes (invalid/already-used/not-enabled), error handling | minimal |
 | Home shell | bottom nav, offline banner, sync status stub | minimal |
 | Settings | locale switch, theme switch, logout (revoke), about/version | minimal |
-| Lock screen | inactivity re-auth | minimal |
+| Lock screen | local inactivity re-auth (§9.2 — not a backend state, see §7.2) | minimal |
+
+**Removed 2026-08-17** (no backend support for coaches, see §7.2): Workspace selection, Must-change-password.
 
 ## 17. Security compliance matrix (MAS-L2 target)
 
@@ -286,7 +297,7 @@ Not included: firebase (nothing needs it yet; FCM later), sentry (org decision p
 3. Burst of parallel 401s → exactly one refresh; others replay (two guards).
 4. Refresh succeeds while request in flight with old token → staleness guard replays without second refresh.
 5. Token expires mid-sync batch → refresh, resume queue, no op loss/duplication (`operationId` dedupe).
-6. Device revoked server-side → next contact: sync hard-stop, tokens wiped, `Locked`.
+6. Device revoked server-side → next contact: sync hard-stop, tokens wiped, back to `Unauthenticated` (corrected 2026-08-17 — not a persistent locked state, see §7.2).
 7. `AUTH_ACCOUNT_DEACTIVATED` → logout + full crypto-shred.
 8. Offline lease expires while offline → reads refused, shred, re-bootstrap on reconnect.
 9. Biometric re-enrolment → key invalidated → detected as permanent → ciphertext wipe + re-bootstrap (no crash-loop).
@@ -295,7 +306,7 @@ Not included: firebase (nothing needs it yet; FCM later), sentry (org decision p
 12. App killed mid-outbox-write → transaction atomicity: op fully present or fully absent.
 13. Device clock skewed vs server → proactive refresh uses locally-derived deadline; auth still recovers via 401 path.
 14. Locale switched at runtime → full re-layout RTL↔LTR, switches stay LTR-pinned.
-15. Workspace switch → scoped data boundaries respected (per-workspace cache keys).
+15. Login/2FA failure (invalid credentials, account locked, account deactivated, wrong/reused/not-enabled 2FA code) → `Unauthenticated`/`Requires2FA` with inline typed-error message, no separate screen or state (corrected 2026-08-17 — coaches are single-tenant always, no workspace switch exists; see §7.2).
 16. Backgrounding on evaluation screen → iOS overlay before snapshot; Android FLAG_SECURE.
 17. Double-tap submit → `droppable()` transformer, single op.
 18. 422 validation → field-level errors, no generic toast.
@@ -306,7 +317,10 @@ Not included: firebase (nothing needs it yet; FCM later), sentry (org decision p
 
 | Item | Owner phase |
 |---|---|
-| Coach login/refresh endpoint contract walk (`UserAuthController` exists — pin exact routes/DTOs) | plan execution, step 1 |
+| ~~Coach login/refresh endpoint contract walk~~ — **done, Task 13** (see §7.2's correction) | resolved 2026-08-17 |
+| Proactive refresh (`expiresAt − 90s`, §7.1) is not implemented by any task in this plan — if ever added, MUST share `RefreshInterceptor`'s single-flight guard, not call `AuthTokenRefresher.refresh()` directly, or the spurious-logout race Task 11 built two guards to prevent reappears from a third angle | when proactive refresh is prioritized |
+| Exactly one `ApiClient`/`RefreshInterceptor` instance must exist app-wide (`_inFlight` is per-instance state) — verify at composition-root time | Task 20 |
+| `ValidationException.fieldErrors`'s map shape doesn't fit this backend (validation failures arrive as one joined message, never field-attributed — see Task 13's `ErrorMapper.nonFieldErrorsKey` workaround); consider a real `message: String?` field on `ValidationException` | when validation-error rendering is built (2D or Task 21 follow-up) |
 | Media/attachments architecture (`attachmentRefs`, offline capture, encrypted staging, resumable upload) | 2D |
 | Cert-pinning ON + rotation runbook | pre-pilot (L2) |
 | Design system import (external delivery) | on arrival — lands in tokens + widget library only |
@@ -317,4 +331,5 @@ Not included: firebase (nothing needs it yet; FCM later), sentry (org decision p
 
 ## 22. Deviations record
 
-- **D5** is the only deviation-shaped decision: Blueprint §22 "Application: Use cases…" implemented as mutation-only use-case commands (ratified 2026-08-16). All other blueprint constraints followed literally.
+- **D5**: Blueprint §22 "Application: Use cases…" implemented as mutation-only use-case commands (ratified 2026-08-16).
+- **§7.2 correction (2026-08-17):** the original "6-branch login state machine" was based on the deep-research report's read of the Identity module's *admin* login flow, not the coach-facing one. Task 13's implementation (and an independent second review) traced the real coach contract from `UserAuthController` down through the command handlers to the response DTOs and found `mustChangePassword`/`subscriptionStatus`/`requiresWorkspaceSelection` are admin-only in practice (every assignment site in the backend is admin code) and `isLocked`/`isDisabled` don't exist as response fields at all. Corrected to 5 states, all backend-verified — see §7.2. This is a factual correction (what the backend actually supports), not a design tradeoff between two valid options, so it was applied directly rather than held for a design decision; recorded here for full traceability. Dropped: `RequiresWorkspaceSelection`/`WorkspaceSelected`, `MustChangePassword`/`PasswordChangeSubmitted`, `SubscriptionGrace`, the `/login/workspace` and `/login/change-password` routes, and their screens.
