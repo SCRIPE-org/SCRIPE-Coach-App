@@ -1,6 +1,17 @@
 import 'package:dio/dio.dart';
 import 'package:scripe_coach/core/auth/token_vault.dart';
 
+/// `RequestOptions.extra` key holding the access token a request was
+/// actually sent with.
+///
+/// Written by [AuthInterceptor] on the way out, read back by
+/// `RefreshInterceptor`'s staleness guard on a 401. It lives here, next to
+/// the only writer, so the two sides can never drift apart: a renamed key
+/// would make the staleness guard read `null` and silently degrade into
+/// "refresh on every 401" -- the exact behavior this app's zero-grace token
+/// rotation punishes with a spurious logout.
+const String authAccessTokenExtraKey = 'auth_access_token';
+
 /// Stamps every outgoing request with:
 ///
 /// - `Authorization: Bearer <access token>`, when the vault currently holds
@@ -39,7 +50,7 @@ class AuthInterceptor extends Interceptor {
     final session = await _vault.readSession();
     if (session != null) {
       options.headers['Authorization'] = 'Bearer ${session.accessToken}';
-      options.extra['auth_access_token'] = session.accessToken;
+      options.extra[authAccessTokenExtraKey] = session.accessToken;
     }
 
     handler.next(options);

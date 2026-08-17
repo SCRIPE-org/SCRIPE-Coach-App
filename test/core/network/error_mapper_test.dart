@@ -200,4 +200,46 @@ void main() {
       expect(ErrorMapper.map(error), isA<UnknownException>());
     });
   });
+
+  group('ErrorMapper.map -- an interceptor\'s own verdict wins', () {
+    // RefreshInterceptor rejects with the *refresh* call's verdict attached
+    // to a DioException that still carries the original 401. Re-deriving
+    // from that response would replace the real reason with whatever code
+    // the first failed request happened to come back with, and AuthBloc
+    // would never see the branch it has to act on.
+    test('an attached AppException passes through untouched', () {
+      final classified = const UnauthorizedException(code: 'SESSION_REVOKED');
+      final error = DioException(
+        requestOptions: _options(),
+        type: DioExceptionType.badResponse,
+        response: _response(401, data: {'code': 'SESSION_EXPIRED'}),
+        error: classified,
+      );
+
+      final mapped = ErrorMapper.map(error);
+
+      expect(identical(mapped, classified), isTrue);
+      expect(mapped.code, 'SESSION_REVOKED');
+    });
+
+    test('a transient verdict is not re-read as unauthorized', () {
+      final error = DioException(
+        requestOptions: _options(),
+        error: const NetworkException(debugMessage: 'refresh never landed'),
+      );
+
+      expect(ErrorMapper.map(error), isA<NetworkException>());
+    });
+
+    test('a non-AppException error field does not disturb the table', () {
+      final error = DioException(
+        requestOptions: _options(),
+        type: DioExceptionType.badResponse,
+        response: _response(403),
+        error: const FormatException('some socket detail'),
+      );
+
+      expect(ErrorMapper.map(error), isA<ForbiddenException>());
+    });
+  });
 }

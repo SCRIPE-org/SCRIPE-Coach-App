@@ -49,6 +49,16 @@ class ErrorMapper {
   }
 
   static AppException _mapDioException(DioException error) {
+    // An interceptor that already classified the failure wins over any
+    // re-derivation from the response. `RefreshInterceptor` rejects with the
+    // *refresh* call's verdict (e.g. `SESSION_REVOKED`, or a
+    // `NetworkException` when the refresh never reached the server) attached
+    // to a `DioException` whose response is still the original 401 -- without
+    // this passthrough, that verdict would be silently replaced by whatever
+    // code the original response body happened to carry.
+    final classified = error.error;
+    if (classified is AppException) return classified;
+
     switch (error.type) {
       case DioExceptionType.connectionError:
         return NetworkException(debugMessage: error.message);
