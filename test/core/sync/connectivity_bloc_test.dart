@@ -28,7 +28,8 @@ void main() {
       build: () {
         final controller = StreamController<bool>();
         addTearDown(controller.close);
-        return ConnectivityBloc(controller.stream)..add(const ConnectivityChanged(false));
+        return ConnectivityBloc(controller.stream)
+          ..add(const ConnectivityChanged(false));
       },
       expect: () => const [Offline()],
     );

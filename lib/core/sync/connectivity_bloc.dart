@@ -68,9 +68,12 @@ final class Offline extends ConnectivityState {
 /// plugins don't always emit promptly. Callers that know better (e.g. a
 /// composition root that can read connectivity synchronously before
 /// constructing this bloc) can override it via [initial].
-class ConnectivityBloc extends SafeBloc<ConnectivityChanged, ConnectivityState> {
-  ConnectivityBloc(Stream<bool> connectivityStream, {ConnectivityState? initial})
-    : super(initial ?? const Online()) {
+class ConnectivityBloc
+    extends SafeBloc<ConnectivityChanged, ConnectivityState> {
+  ConnectivityBloc(
+    Stream<bool> connectivityStream, {
+    ConnectivityState? initial,
+  }) : super(initial ?? const Online()) {
     on<ConnectivityChanged>((event, emit) {
       emit(event.isOnline ? const Online() : const Offline());
     });

@@ -10,7 +10,11 @@ void main() {
     expect(bad.fold(onSuccess: (v) => v, onFailure: (e) => -1), -1);
   });
   test('validation exception carries field errors', () {
-    const e = ValidationException(fieldErrors: {'email': ['invalid']});
+    const e = ValidationException(
+      fieldErrors: {
+        'email': ['invalid'],
+      },
+    );
     expect(e.fieldErrors['email'], ['invalid']);
   });
 }

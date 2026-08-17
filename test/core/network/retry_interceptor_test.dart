@@ -150,25 +150,27 @@ void main() {
       expect(stack.adapter.requests, hasLength(2));
     });
 
-    test('gives up once maxRetries is exhausted and surfaces the failure',
-        () async {
-      final stack = buildStack(
-        handler: _failThenSucceed(failCount: 100),
-        maxRetries: 2,
-      );
+    test(
+      'gives up once maxRetries is exhausted and surfaces the failure',
+      () async {
+        final stack = buildStack(
+          handler: _failThenSucceed(failCount: 100),
+          maxRetries: 2,
+        );
 
-      DioException? thrown;
-      try {
-        await stack.dio.get<dynamic>('/coach/sessions');
-      } on DioException catch (e) {
-        thrown = e;
-      }
+        DioException? thrown;
+        try {
+          await stack.dio.get<dynamic>('/coach/sessions');
+        } on DioException catch (e) {
+          thrown = e;
+        }
 
-      expect(thrown, isNotNull);
-      expect(thrown!.response?.statusCode, 503);
-      // Original attempt + 2 retries = 3 calls total.
-      expect(stack.adapter.requests, hasLength(3));
-    });
+        expect(thrown, isNotNull);
+        expect(thrown!.response?.statusCode, 503);
+        // Original attempt + 2 retries = 3 calls total.
+        expect(stack.adapter.requests, hasLength(3));
+      },
+    );
 
     test('maxRetries: 0 disables retrying entirely', () async {
       final stack = buildStack(
@@ -262,26 +264,23 @@ void main() {
   });
 
   group('multipart is never retried', () {
-    test(
-      'a GET carrying a FormData body is not retried even though '
-      'method + status would otherwise qualify',
-      () async {
-        final stack = buildStack(handler: _failThenSucceed(failCount: 100));
+    test('a GET carrying a FormData body is not retried even though '
+        'method + status would otherwise qualify', () async {
+      final stack = buildStack(handler: _failThenSucceed(failCount: 100));
 
-        DioException? thrown;
-        try {
-          await stack.dio.get<dynamic>(
-            '/coach/media',
-            data: FormData.fromMap(<String, dynamic>{'note': 'training'}),
-          );
-        } on DioException catch (e) {
-          thrown = e;
-        }
+      DioException? thrown;
+      try {
+        await stack.dio.get<dynamic>(
+          '/coach/media',
+          data: FormData.fromMap(<String, dynamic>{'note': 'training'}),
+        );
+      } on DioException catch (e) {
+        thrown = e;
+      }
 
-        expect(thrown, isNotNull);
-        expect(thrown!.response?.statusCode, 503);
-        expect(stack.adapter.requests, hasLength(1));
-      },
-    );
+      expect(thrown, isNotNull);
+      expect(thrown!.response?.statusCode, 503);
+      expect(stack.adapter.requests, hasLength(1));
+    });
   });
 }
