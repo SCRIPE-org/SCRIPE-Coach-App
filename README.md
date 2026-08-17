@@ -113,6 +113,11 @@ not a required one.
 
 ## Architecture & planning references
 
+- **Start here for repo governance / agent context:** `AGENTS.md` (standalone — no sibling
+  SCRIPE repo access required) and `CLAUDE.md` (Claude-specific adapter). Covers
+  architecture, security rules, the auth-model correction, and — critically — points to
+  `SCRIPE Coach App Design-handoff/` for the already-approved 2D product/UX spec and the
+  real SCRIPE-Mobile design system, which supersede this skeleton's provisional theme tokens.
 - Architecture design spec: `docs/architecture/2026-08-16-coach-app-architecture-design.md`
   (ratified decisions, layering, auth/sync protocol, edge-case matrix — §20 of that doc
   is mapped test-by-test in `docs/architecture/edge-case-verification.md`; §21 tracks
