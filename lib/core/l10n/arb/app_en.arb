@@ -141,6 +141,44 @@
     "description": "Label for the logout action."
   },
 
+  "homeTitle": "Home",
+  "@homeTitle": {
+    "description": "Heading on the home screen, and its bottom-nav tab label."
+  },
+
+  "homeSyncStatusStub": "Sync status: up to date",
+  "@homeSyncStatusStub": {
+    "description": "Static placeholder sync-status line on the home screen. Task 16 built OutboxWorker/SyncService end-to-end but no task has yet wired a live queue-depth/last-synced read into the UI -- this is a stub, not a lie: it deliberately does not claim anything beyond what is always true of the current (Noop) SyncService."
+  },
+
+  "settingsThemeSystem": "System",
+  "@settingsThemeSystem": {
+    "description": "Theme selector option: follow the device's light/dark setting."
+  },
+
+  "settingsThemeLight": "Light",
+  "@settingsThemeLight": {
+    "description": "Theme selector option: always use the light theme."
+  },
+
+  "settingsThemeDark": "Dark",
+  "@settingsThemeDark": {
+    "description": "Theme selector option: always use the dark theme."
+  },
+
+  "settingsAbout": "About",
+  "@settingsAbout": {
+    "description": "Heading for the settings screen's about/version section."
+  },
+
+  "settingsVersion": "Version {version}",
+  "@settingsVersion": {
+    "description": "App version line in the settings screen's about section, e.g. \"Version 1.0.0+1\".",
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+
   "playersCount": "{count, plural, zero{no players} one{{count} player} two{{count} players} few{{count} players} many{{count} players} other{{count} players}}",
   "@playersCount": { "placeholders": { "count": { "type": "num" } } }
 }

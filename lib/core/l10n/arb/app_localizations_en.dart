@@ -101,6 +101,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get logout => 'Log Out';
 
   @override
+  String get homeTitle => 'Home';
+
+  @override
+  String get homeSyncStatusStub => 'Sync status: up to date';
+
+  @override
+  String get settingsThemeSystem => 'System';
+
+  @override
+  String get settingsThemeLight => 'Light';
+
+  @override
+  String get settingsThemeDark => 'Dark';
+
+  @override
+  String get settingsAbout => 'About';
+
+  @override
+  String settingsVersion(String version) {
+    return 'Version $version';
+  }
+
+  @override
   String playersCount(num count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

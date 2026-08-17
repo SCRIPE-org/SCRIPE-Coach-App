@@ -266,6 +266,48 @@ abstract class AppLocalizations {
   /// **'Log Out'**
   String get logout;
 
+  /// Heading on the home screen, and its bottom-nav tab label.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get homeTitle;
+
+  /// Static placeholder sync-status line on the home screen. Task 16 built OutboxWorker/SyncService end-to-end but no task has yet wired a live queue-depth/last-synced read into the UI -- this is a stub, not a lie: it deliberately does not claim anything beyond what is always true of the current (Noop) SyncService.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync status: up to date'**
+  String get homeSyncStatusStub;
+
+  /// Theme selector option: follow the device's light/dark setting.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get settingsThemeSystem;
+
+  /// Theme selector option: always use the light theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get settingsThemeLight;
+
+  /// Theme selector option: always use the dark theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get settingsThemeDark;
+
+  /// Heading for the settings screen's about/version section.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get settingsAbout;
+
+  /// App version line in the settings screen's about section, e.g. "Version 1.0.0+1".
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version}'**
+  String settingsVersion(String version);
+
   /// No description provided for @playersCount.
   ///
   /// In en, this message translates to:

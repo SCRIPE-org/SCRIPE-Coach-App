@@ -102,6 +102,29 @@ class AppLocalizationsAr extends AppLocalizations {
   String get logout => 'تسجيل الخروج';
 
   @override
+  String get homeTitle => 'الرئيسية';
+
+  @override
+  String get homeSyncStatusStub => 'حالة المزامنة: محدثة';
+
+  @override
+  String get settingsThemeSystem => 'النظام';
+
+  @override
+  String get settingsThemeLight => 'فاتح';
+
+  @override
+  String get settingsThemeDark => 'داكن';
+
+  @override
+  String get settingsAbout => 'حول التطبيق';
+
+  @override
+  String settingsVersion(String version) {
+    return 'الإصدار $version';
+  }
+
+  @override
   String playersCount(num count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

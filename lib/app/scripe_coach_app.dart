@@ -7,6 +7,8 @@ import 'package:scripe_coach/core/l10n/arb/app_localizations.dart';
 import 'package:scripe_coach/core/router/auth_redirect.dart';
 import 'package:scripe_coach/core/sync/connectivity_bloc.dart';
 import 'package:scripe_coach/core/theme/app_theme.dart';
+import 'package:scripe_coach/features/settings/presentation/blocs/locale_bloc.dart';
+import 'package:scripe_coach/features/settings/presentation/blocs/theme_bloc.dart';
 
 /// Feeds pointer activity to the inactivity lock -- on every route except
 /// [lockedPath].
@@ -82,6 +84,8 @@ class ScripeCoachApp extends StatelessWidget {
   const ScripeCoachApp({
     required this.authBloc,
     required this.connectivityBloc,
+    required this.localeBloc,
+    required this.themeBloc,
     required this.router,
     required this.locale,
     required this.onUserActivity,
@@ -95,16 +99,34 @@ class ScripeCoachApp extends StatelessWidget {
   /// Same ownership rule as [authBloc].
   final ConnectivityBloc connectivityBloc;
 
+  /// Same ownership rule as [authBloc]. Provided down the tree so
+  /// `SettingsView`'s language switch can read and drive it -- this app's
+  /// own `locale` field (below) is fed from the composition root's
+  /// notifier, not from this bloc directly; see [locale]'s doc comment for
+  /// why those are two different things.
+  final LocaleBloc localeBloc;
+
+  /// Same ownership rule as [authBloc]. Unlike [localeBloc], this app reads
+  /// its state directly (`BlocBuilder`, in [build]) -- there is no
+  /// non-widget-tree consumer of the theme mode the way `AuthInterceptor` is
+  /// for locale, so no extra notifier seam is needed here.
+  final ThemeBloc themeBloc;
+
   final GoRouter router;
 
   /// The app's current locale, as a listenable so a change rebuilds
   /// `MaterialApp.router` in place.
   ///
-  /// Fixed at `Locale('en')` by the composition root for now. This is
-  /// deliberately a `ValueListenable` rather than a plain `Locale`: Task 22
-  /// introduces `LocaleBloc` and wires it into *this same parameter* by
-  /// driving the notifier behind it, so nothing here has to be restructured
-  /// when it lands.
+  /// Deliberately a `ValueListenable` rather than reading [localeBloc]'s
+  /// state directly here (Task 20's forward note, honored as-is by Task 22):
+  /// `AuthInterceptor` also reads the *same* underlying
+  /// `ValueNotifier<Locale>` synchronously on every request
+  /// (`localeTag: () => locale.value.languageCode`), entirely outside the
+  /// widget tree -- a `BuildContext`-scoped `BlocBuilder` cannot serve that
+  /// consumer. The composition root wires [localeBloc] to drive this same
+  /// notifier (see `LocaleBloc`'s `localeNotifier` parameter), so both
+  /// consumers -- this widget and `AuthInterceptor` -- stay in sync off one
+  /// source of truth without either needing to know about the other.
   final ValueListenable<Locale> locale;
 
   /// Called on every pointer-down anywhere in the app **except** on
@@ -119,27 +141,31 @@ class ScripeCoachApp extends StatelessWidget {
       providers: [
         BlocProvider<AuthBloc>.value(value: authBloc),
         BlocProvider<ConnectivityBloc>.value(value: connectivityBloc),
+        BlocProvider<LocaleBloc>.value(value: localeBloc),
+        BlocProvider<ThemeBloc>.value(value: themeBloc),
       ],
       child: ValueListenableBuilder<Locale>(
         valueListenable: locale,
-        builder: (context, currentLocale, _) => MaterialApp.router(
-          onGenerateTitle: (context) =>
-              AppLocalizations.of(context)?.appTitle ?? 'SCRIPE Coach',
-          routerConfig: router,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.dark(),
-          // Task 22 adds the settings-driven `ThemeBloc`; until then the
-          // device preference is the honest default.
-          themeMode: ThemeMode.system,
-          locale: currentLocale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          builder: (context, child) => ActivityDetector(
-            router: router,
-            onActivity: onUserActivity,
-            child: child ?? const SizedBox.shrink(),
-          ),
-        ),
+        builder: (context, currentLocale, _) =>
+            BlocBuilder<ThemeBloc, ThemeState>(
+              bloc: themeBloc,
+              builder: (context, themeState) => MaterialApp.router(
+                onGenerateTitle: (context) =>
+                    AppLocalizations.of(context)?.appTitle ?? 'SCRIPE Coach',
+                routerConfig: router,
+                theme: AppTheme.light(),
+                darkTheme: AppTheme.dark(),
+                themeMode: themeState.themeMode,
+                locale: currentLocale,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                builder: (context, child) => ActivityDetector(
+                  router: router,
+                  onActivity: onUserActivity,
+                  child: child ?? const SizedBox.shrink(),
+                ),
+              ),
+            ),
       ),
     );
   }

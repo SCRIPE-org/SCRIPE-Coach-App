@@ -29,6 +29,7 @@ import 'package:scripe_coach/core/observability/app_logger.dart';
 import 'package:scripe_coach/core/observability/crash_reporter.dart';
 import 'package:scripe_coach/core/router/app_router.dart';
 import 'package:scripe_coach/core/router/auth_redirect.dart';
+import 'package:scripe_coach/core/storage/key_value_store.dart';
 import 'package:scripe_coach/core/sync/connectivity_bloc.dart';
 import 'package:scripe_coach/core/sync/offline_lease.dart';
 import 'package:scripe_coach/core/sync/outbox_repository.dart';
@@ -36,6 +37,8 @@ import 'package:scripe_coach/core/sync/outbox_worker.dart';
 import 'package:scripe_coach/core/sync/sync_service.dart';
 import 'package:scripe_coach/features/auth/data/auth_api.dart';
 import 'package:scripe_coach/features/auth/data/http_auth_token_refresher.dart';
+import 'package:scripe_coach/features/settings/presentation/blocs/locale_bloc.dart';
+import 'package:scripe_coach/features/settings/presentation/blocs/theme_bloc.dart';
 
 /// The app's service locator. **This file is the only place it is ever
 /// touched.** Everything else in the app receives its dependencies through
@@ -98,21 +101,48 @@ Future<void> configureDependencies(
     ..registerLazySingleton<OfflineLease>(() => OfflineLease(secureStorage))
     ..registerLazySingleton<ScreenPrivacy>(ScreenPrivacy.new);
 
-  // --- Locale seam ----------------------------------------------------
+  // --- Preferences (locale/theme) --------------------------------------
   //
-  // A plain `ValueNotifier<Locale>`, fixed at `en` for now. This is the seam
-  // Task 22 replaces with `LocaleBloc` -- it writes the selected locale into
-  // this notifier and nothing else in the graph has to change, because both
-  // consumers already read it live:
+  // `KeyValueStore` is registered first: both blocs below need an awaited
+  // persisted-value read before they can pick their initial state -- the
+  // same reasoning the connectivity block below applies to its own
+  // `initial:` (an awaited `checkConnectivity()` read), so the first frame
+  // already renders in the right locale/theme instead of flashing the
+  // default and then jumping.
+  final keyValueStore = SharedPreferencesKeyValueStore();
+  getIt.registerSingleton<KeyValueStore>(keyValueStore);
+
+  final initialLocale = await LocaleBloc.readPersisted(keyValueStore);
+  final initialThemeMode = await ThemeBloc.readPersisted(keyValueStore);
+
+  // A plain `ValueNotifier<Locale>`, seeded with whatever locale was
+  // persisted. This is the seam `ScripeCoachApp`'s own `locale` doc comment
+  // documents: `LocaleBloc` (registered just below, via its
+  // `localeNotifier` constructor parameter) drives it, so neither of this
+  // notifier's two consumers has to change --
   //   - `ScripeCoachApp` rebuilds `MaterialApp.router` off it;
   //   - `AuthInterceptor.localeTag` reads it per request, which is exactly
   //     the "user can switch locale mid-session" behaviour that interceptor
   //     documents but could not have until something drove this value.
-  final locale = ValueNotifier<Locale>(const Locale('en'));
+  final locale = ValueNotifier<Locale>(initialLocale);
   getIt.registerSingleton<ValueNotifier<Locale>>(
     locale,
     dispose: (notifier) => notifier.dispose(),
   );
+
+  getIt
+    ..registerLazySingleton<LocaleBloc>(
+      () => LocaleBloc(
+        store: keyValueStore,
+        initial: initialLocale,
+        localeNotifier: locale,
+      ),
+      dispose: (bloc) => bloc.close(),
+    )
+    ..registerLazySingleton<ThemeBloc>(
+      () => ThemeBloc(store: keyValueStore, initial: initialThemeMode),
+      dispose: (bloc) => bloc.close(),
+    );
 
   // --- Encrypted local database ---------------------------------------
   //
@@ -378,6 +408,8 @@ Future<void> configureDependencies(
 ScripeCoachApp buildApp() => ScripeCoachApp(
   authBloc: getIt<AuthBloc>(),
   connectivityBloc: getIt<ConnectivityBloc>(),
+  localeBloc: getIt<LocaleBloc>(),
+  themeBloc: getIt<ThemeBloc>(),
   router: getIt<GoRouter>(),
   locale: getIt<ValueNotifier<Locale>>(),
   onUserActivity: getIt<InactivityService>().touch,

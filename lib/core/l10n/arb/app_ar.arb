@@ -29,5 +29,12 @@
   "settingsLanguage": "اللغة",
   "settingsTheme": "المظهر",
   "logout": "تسجيل الخروج",
+  "homeTitle": "الرئيسية",
+  "homeSyncStatusStub": "حالة المزامنة: محدثة",
+  "settingsThemeSystem": "النظام",
+  "settingsThemeLight": "فاتح",
+  "settingsThemeDark": "داكن",
+  "settingsAbout": "حول التطبيق",
+  "settingsVersion": "الإصدار {version}",
   "playersCount": "{count, plural, zero{لا لاعبين} one{لاعب واحد} two{لاعبان} few{{count} لاعبين} many{{count} لاعبًا} other{{count} لاعب}}"
 }

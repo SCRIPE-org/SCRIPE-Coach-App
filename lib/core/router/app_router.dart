@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
+import 'package:scripe_coach/core/l10n/arb/app_localizations.dart';
 import 'package:scripe_coach/core/router/auth_redirect.dart';
 import 'package:scripe_coach/features/auth/presentation/views/locked_view.dart';
 import 'package:scripe_coach/features/auth/presentation/views/login_view.dart';
 import 'package:scripe_coach/features/auth/presentation/views/splash_view.dart';
 import 'package:scripe_coach/features/auth/presentation/views/two_factor_view.dart';
+import 'package:scripe_coach/features/home/presentation/views/home_view.dart';
+import 'package:scripe_coach/features/settings/presentation/views/settings_view.dart';
 
 /// Builds the app's [GoRouter].
 ///
@@ -57,13 +60,14 @@ GoRouter appRouter(AuthBloc authBloc) {
         builder: (context, state) => const LockedView(),
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) => navigationShell,
+        builder: (context, state, navigationShell) =>
+            _HomeShell(navigationShell: navigationShell),
         branches: [
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: homePath,
-                builder: (context, state) => const _PlaceholderScreen('Home'),
+                builder: (context, state) => const HomeView(),
               ),
             ],
           ),
@@ -71,8 +75,7 @@ GoRouter appRouter(AuthBloc authBloc) {
             routes: [
               GoRoute(
                 path: settingsPath,
-                builder: (context, state) =>
-                    const _PlaceholderScreen('Settings'),
+                builder: (context, state) => const SettingsView(),
               ),
             ],
           ),
@@ -82,17 +85,54 @@ GoRouter appRouter(AuthBloc authBloc) {
   );
 }
 
-/// Placeholder screen body -- the home shell and settings screen are Task
+/// The bottom-nav chrome shared by the Home and Settings branches -- Task
 /// 22's job (splash/login/2FA/locked are wired to their real screens as of
 /// Task 21). Kept private: nothing outside this file should depend on it.
-class _PlaceholderScreen extends StatelessWidget {
-  const _PlaceholderScreen(this.label);
+///
+/// A plain [Scaffold], not `AppScaffold`: [HomeView] and [SettingsView] each
+/// already render their own `AppScaffold` (title bar included) for their
+/// branch's content, so wrapping *that* in a second app-bar-bearing scaffold
+/// here would double up the app bar. This level only ever owns the bottom
+/// navigation itself.
+///
+/// [navigationShell] is go_router's own `StatefulNavigationShell` -- passed
+/// straight through as this widget's body, and its `goBranch` is what
+/// switches tabs while preserving each branch's own navigation stack (the
+/// entire point of `StatefulShellRoute.indexedStack` over a plain
+/// `IndexedStack`).
+class _HomeShell extends StatelessWidget {
+  const _HomeShell({required this.navigationShell});
 
-  final String label;
+  final StatefulNavigationShell navigationShell;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(body: Center(child: Text(label)));
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: navigationShell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: navigationShell.currentIndex,
+        onDestinationSelected: (index) => navigationShell.goBranch(
+          index,
+          // Reset to the branch's initial location when re-tapping the
+          // already-selected tab -- the standard go_router
+          // `StatefulShellRoute` idiom (matches the package's own example).
+          initialLocation: index == navigationShell.currentIndex,
+        ),
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.home_outlined),
+            selectedIcon: const Icon(Icons.home),
+            label: l10n.homeTitle,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.settings_outlined),
+            selectedIcon: const Icon(Icons.settings),
+            label: l10n.settingsTitle,
+          ),
+        ],
+      ),
+    );
   }
 }
 
