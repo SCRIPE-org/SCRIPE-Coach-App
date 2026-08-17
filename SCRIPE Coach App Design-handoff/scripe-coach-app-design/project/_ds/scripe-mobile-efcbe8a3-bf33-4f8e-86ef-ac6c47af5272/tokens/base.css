@@ -1,0 +1,12 @@
+/* SCRIPE Mobile — base element rules. */
+html{color-scheme:light}
+[data-theme="dark"]{color-scheme:dark}
+body{margin:0;background:var(--surface-canvas);color:var(--text-primary);font-family:var(--font-sans);font-size:var(--fs-body);line-height:var(--lh-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+[lang="ar"] body,body[lang="ar"]{font-family:var(--font-arabic)}
+a{color:var(--text-link);text-decoration:underline;text-decoration-color:var(--lime-600);text-underline-offset:3px;text-decoration-thickness:1.5px}
+a:hover{color:var(--text-link-hover);text-decoration-color:currentColor}
+:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;border-radius:2px;box-shadow:0 0 0 4px var(--focus-halo)}
+::selection{background:var(--lime-300);color:var(--ink-950)}
+[data-theme="dark"] ::selection{background:var(--lime-500);color:var(--ink-950)}
+hr{border:none;border-top:1px solid var(--border-default)}
+[dir="rtl"]{--scr-rtl-flip:scaleX(-1);/* @kind other */}

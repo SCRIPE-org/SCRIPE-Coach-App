@@ -1,0 +1,688 @@
+import 'dart:async';
+
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:scripe_coach/core/auth/auth_bloc.dart';
+import 'package:scripe_coach/core/auth/auth_event.dart';
+import 'package:scripe_coach/core/auth/auth_state.dart';
+import 'package:scripe_coach/core/auth/safe_bloc.dart';
+import 'package:scripe_coach/core/auth/token_vault.dart';
+import 'package:scripe_coach/core/db/purge_service.dart';
+import 'package:scripe_coach/core/errors/app_exception.dart';
+import 'package:scripe_coach/core/sync/offline_lease.dart';
+import 'package:scripe_coach/features/auth/data/auth_api.dart';
+import 'package:scripe_coach/features/auth/data/models/login_request.dart';
+import 'package:scripe_coach/features/auth/data/models/login_response.dart';
+
+class MockAuthApi extends Mock implements AuthApi {}
+
+class MockTokenVault extends Mock implements TokenVault {}
+
+class MockPurgeService extends Mock implements PurgeService {}
+
+class MockOfflineLease extends Mock implements OfflineLease {}
+
+void main() {
+  late MockAuthApi authApi;
+  late MockTokenVault tokenVault;
+  late MockPurgeService purgeService;
+  late MockOfflineLease offlineLease;
+
+  setUpAll(() {
+    registerFallbackValue(const LoginRequest(username: '', password: ''));
+    registerFallbackValue(DateTime.utc(2020));
+  });
+
+  setUp(() {
+    authApi = MockAuthApi();
+    tokenVault = MockTokenVault();
+    purgeService = MockPurgeService();
+    offlineLease = MockOfflineLease();
+    // Every branch that reaches Authenticated calls this -- stub it once
+    // here so individual tests only override it if they need to assert
+    // the exact arguments.
+    when(
+      () => tokenVault.saveSession(
+        accessToken: any(named: 'accessToken'),
+        refreshToken: any(named: 'refreshToken'),
+        accessExpiresAt: any(named: 'accessExpiresAt'),
+      ),
+    ).thenAnswer((_) async {});
+    when(() => tokenVault.clearSession()).thenAnswer((_) async {});
+    // Every AppStarted branch that finds a session also consults the
+    // offline lease now (Task 21's fix round) -- default to "active" so
+    // only the tests that specifically care about lease expiry need to
+    // override this.
+    when(() => offlineLease.check(any()))
+        .thenAnswer((_) async => LeaseStatus.active);
+  });
+
+  AuthBloc buildBloc() => AuthBloc(
+    authApi: authApi,
+    tokenVault: tokenVault,
+    purgeService: purgeService,
+    offlineLease: offlineLease,
+  );
+
+  LoginResponse tokenResponse({bool requires2fa = false}) => LoginResponse(
+    accessToken: requires2fa ? '' : 'fresh-access',
+    refreshToken: requires2fa ? '' : 'fresh-refresh',
+    accessExpiresAt: DateTime.utc(2027),
+    requires2fa: requires2fa,
+  );
+
+  group('AppStarted', () {
+    blocTest<AuthBloc, AuthState>(
+      'a session already in the vault, with an active lease, resolves '
+      'straight to Authenticated',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: 'a',
+            refreshToken: 'r',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+        when(() => offlineLease.check(any()))
+            .thenAnswer((_) async => LeaseStatus.active);
+      },
+      build: buildBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      expect: () => const [Authenticated()],
+      verify: (_) {
+        verifyNever(() => purgeService.purge());
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'no session in the vault resolves to Unauthenticated without ever '
+      'consulting the offline lease -- there is nothing to check the lease '
+      'against when there was no session to begin with',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer((_) async => null);
+      },
+      build: buildBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verifyNever(() => offlineLease.check(any()));
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'a session restored from the vault with an EXPIRED offline lease '
+      'purges local data and resolves to Unauthenticated -- and, critically, '
+      'NEVER emits Authenticated even transiently. This is the fix for the '
+      'splash/router race a prior version of this flow had: because the '
+      'lease is checked (and purged, if needed) inside this same async '
+      'handler before the one `emit` that could produce Authenticated is '
+      'ever reached, there is no widget-lifecycle window during which the '
+      'router could observe -- and navigate off of -- a stale Authenticated '
+      'state over data whose lease has already expired.',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: 'a',
+            refreshToken: 'r',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+        when(() => offlineLease.check(any()))
+            .thenAnswer((_) async => LeaseStatus.expired);
+        when(() => purgeService.purge()).thenAnswer((_) async => true);
+      },
+      build: buildBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      // A single Unauthenticated emission -- not [Authenticated(),
+      // Unauthenticated()]. bloc_test's `expect` asserts the exact ordered
+      // sequence of every state this handler produces, so if Authenticated
+      // were emitted even momentarily before being corrected, this
+      // assertion would fail. It cannot pass "by accident" the way a purely
+      // widget-level test racing real async gaps might.
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => purgeService.purge()).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'the second AppStarted of a cold start is dropped -- an expired-lease '
+      'launch crypto-shreds exactly once, not once per dispatcher',
+      setUp: () {
+        // Reproduces the real cold start: `configureDependencies` raises
+        // AppStarted before `runApp`, then `SplashView.initState` raises it
+        // again the moment the screen mounts. With an expired lease both
+        // reach PurgeService.purge() -- a destructive, non-atomic sequence
+        // (destroy the key, close the handle, delete the file and its
+        // -wal/-shm sidecars) that is not written to survive two of itself
+        // overlapping.
+        when(() => tokenVault.readSession()).thenAnswer((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          return SessionTokens(
+            accessToken: 'a',
+            refreshToken: 'r',
+            accessExpiresAt: DateTime.utc(2027),
+          );
+        });
+        when(() => offlineLease.check(any()))
+            .thenAnswer((_) async => LeaseStatus.expired);
+        when(() => purgeService.purge()).thenAnswer((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return true;
+        });
+      },
+      build: buildBloc,
+      act: (bloc) => bloc
+        ..add(const AppStarted())
+        ..add(const AppStarted()),
+      wait: const Duration(milliseconds: 200),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => purgeService.purge()).called(1);
+      },
+    );
+  });
+
+  group('LoginSubmitted', () {
+    blocTest<AuthBloc, AuthState>(
+      'success with no 2FA required saves the session and lands on '
+      'Authenticated',
+      setUp: () {
+        when(() => authApi.login(any()))
+            .thenAnswer((_) async => tokenResponse());
+      },
+      build: buildBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
+      expect: () => const [Authenticating(), Authenticated()],
+      verify: (_) {
+        final captured = verify(
+          () => tokenVault.saveSession(
+            accessToken: captureAny(named: 'accessToken'),
+            refreshToken: captureAny(named: 'refreshToken'),
+            accessExpiresAt: captureAny(named: 'accessExpiresAt'),
+          ),
+        ).captured;
+        expect(captured, ['fresh-access', 'fresh-refresh', DateTime.utc(2027)]);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'requires2FA: true routes to Requires2FA carrying the credentials '
+      'just submitted, with no tokens saved',
+      setUp: () {
+        when(() => authApi.login(any()))
+            .thenAnswer((_) async => tokenResponse(requires2fa: true));
+      },
+      build: buildBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
+      expect: () => const [
+        Authenticating(),
+        Requires2FA(username: 'coach', password: 'pw'),
+      ],
+      verify: (_) {
+        verifyNever(
+          () => tokenVault.saveSession(
+            accessToken: any(named: 'accessToken'),
+            refreshToken: any(named: 'refreshToken'),
+            accessExpiresAt: any(named: 'accessExpiresAt'),
+          ),
+        );
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      '401 AUTH_INVALID_CREDENTIALS lands back on Unauthenticated carrying '
+      'a typed UnauthorizedException with that code',
+      setUp: () {
+        when(() => authApi.login(any())).thenThrow(
+          const UnauthorizedException(code: 'AUTH_INVALID_CREDENTIALS'),
+        );
+      },
+      build: buildBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach', password: 'bad')),
+      expect: () => [
+        const Authenticating(),
+        isA<Unauthenticated>()
+            .having((s) => s.error, 'error', isA<UnauthorizedException>())
+            .having(
+              (s) => s.error?.code,
+              'error.code',
+              'AUTH_INVALID_CREDENTIALS',
+            ),
+      ],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      '401 AUTH_ACCOUNT_LOCKED lands back on Unauthenticated with that '
+      'exact code preserved',
+      setUp: () {
+        when(
+          () => authApi.login(any()),
+        ).thenThrow(const UnauthorizedException(code: 'AUTH_ACCOUNT_LOCKED'));
+      },
+      build: buildBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
+      expect: () => [
+        const Authenticating(),
+        isA<Unauthenticated>().having(
+          (s) => s.error?.code,
+          'error.code',
+          'AUTH_ACCOUNT_LOCKED',
+        ),
+      ],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      '401 AUTH_ACCOUNT_DEACTIVATED at *login time* is just a login-form '
+      'error on Unauthenticated -- it must not trigger a purge, unlike the '
+      'mid-session AccountDeactivated event',
+      setUp: () {
+        when(() => authApi.login(any())).thenThrow(
+          const UnauthorizedException(code: 'AUTH_ACCOUNT_DEACTIVATED'),
+        );
+      },
+      build: buildBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
+      expect: () => [
+        const Authenticating(),
+        isA<Unauthenticated>().having(
+          (s) => s.error?.code,
+          'error.code',
+          'AUTH_ACCOUNT_DEACTIVATED',
+        ),
+      ],
+      verify: (_) {
+        verifyNever(() => purgeService.purge());
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'a second LoginSubmitted fired while the first is still in flight is '
+      'dropped -- AuthApi.login is called exactly once (droppable)',
+      setUp: () {
+        when(() => authApi.login(any())).thenAnswer((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return tokenResponse();
+        });
+      },
+      build: buildBloc,
+      act: (bloc) {
+        bloc
+          ..add(const LoginSubmitted(username: 'coach', password: 'pw'))
+          ..add(const LoginSubmitted(username: 'coach', password: 'pw'));
+      },
+      // The in-flight window above is 20ms; this waits 10x that rather
+      // than 1.5x. A 10ms margin is not a margin on a loaded CI runner --
+      // a scheduling hiccup between the two would make bloc_test stop
+      // collecting before the first flight resolved and fail on a missing
+      // Authenticated, with nothing about the code at fault. Widening the
+      // wait costs nothing (bloc_test returns as soon as the expectation
+      // is met) and changes nothing about what is being proven: the second
+      // event is dropped, so AuthApi is called exactly once.
+      wait: const Duration(milliseconds: 200),
+      expect: () => const [Authenticating(), Authenticated()],
+      verify: (_) {
+        verify(() => authApi.login(any())).called(1);
+      },
+    );
+  });
+
+  group('TwoFactorSubmitted', () {
+    const pending = Requires2FA(username: 'coach', password: 'pw');
+
+    blocTest<AuthBloc, AuthState>(
+      'a correct code saves the session and lands on Authenticated',
+      setUp: () {
+        when(
+          () => authApi.submit2fa(
+            identifier: any(named: 'identifier'),
+            password: any(named: 'password'),
+            code: any(named: 'code'),
+          ),
+        ).thenAnswer((_) async => tokenResponse());
+      },
+      build: buildBloc,
+      seed: () => pending,
+      act: (bloc) => bloc.add(const TwoFactorSubmitted(code: '123456')),
+      expect: () => const [Authenticating(), Authenticated()],
+      verify: (_) {
+        verify(
+          () => authApi.submit2fa(
+            identifier: 'coach',
+            password: 'pw',
+            code: '123456',
+          ),
+        ).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      '422 2FA_INVALID_CODE stays on Requires2FA with the error attached '
+      'instead of bouncing back to Unauthenticated -- the user should not '
+      'have to re-enter username/password to retry the code',
+      setUp: () {
+        when(
+          () => authApi.submit2fa(
+            identifier: any(named: 'identifier'),
+            password: any(named: 'password'),
+            code: any(named: 'code'),
+          ),
+        ).thenThrow(
+          const ValidationException(fieldErrors: {}, code: '2FA_INVALID_CODE'),
+        );
+      },
+      build: buildBloc,
+      seed: () => pending,
+      act: (bloc) => bloc.add(const TwoFactorSubmitted(code: '000000')),
+      expect: () => [
+        const Authenticating(),
+        isA<Requires2FA>()
+            .having((s) => s.username, 'username', 'coach')
+            .having((s) => s.password, 'password', 'pw')
+            .having((s) => s.error?.code, 'error.code', '2FA_INVALID_CODE'),
+      ],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      '422 2FA_CODE_ALREADY_USED stays on Requires2FA with the error '
+      'attached',
+      setUp: () {
+        when(
+          () => authApi.submit2fa(
+            identifier: any(named: 'identifier'),
+            password: any(named: 'password'),
+            code: any(named: 'code'),
+          ),
+        ).thenThrow(
+          const ValidationException(
+            fieldErrors: {},
+            code: '2FA_CODE_ALREADY_USED',
+          ),
+        );
+      },
+      build: buildBloc,
+      seed: () => pending,
+      act: (bloc) => bloc.add(const TwoFactorSubmitted(code: '123456')),
+      expect: () => [
+        const Authenticating(),
+        isA<Requires2FA>().having(
+          (s) => s.error?.code,
+          'error.code',
+          '2FA_CODE_ALREADY_USED',
+        ),
+      ],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      '422 2FA_NOT_ENABLED stays on Requires2FA with the error attached',
+      setUp: () {
+        when(
+          () => authApi.submit2fa(
+            identifier: any(named: 'identifier'),
+            password: any(named: 'password'),
+            code: any(named: 'code'),
+          ),
+        ).thenThrow(
+          const ValidationException(fieldErrors: {}, code: '2FA_NOT_ENABLED'),
+        );
+      },
+      build: buildBloc,
+      seed: () => pending,
+      act: (bloc) => bloc.add(const TwoFactorSubmitted(code: '123456')),
+      expect: () => [
+        const Authenticating(),
+        isA<Requires2FA>().having(
+          (s) => s.error?.code,
+          'error.code',
+          '2FA_NOT_ENABLED',
+        ),
+      ],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'arriving with no pending Requires2FA state (e.g. a stray/duplicate '
+      'event) is a no-op -- it must not call the API or change state',
+      build: buildBloc,
+      seed: () => const Unauthenticated(),
+      act: (bloc) => bloc.add(const TwoFactorSubmitted(code: '123456')),
+      expect: () => const <AuthState>[],
+      verify: (_) {
+        verifyNever(
+          () => authApi.submit2fa(
+            identifier: any(named: 'identifier'),
+            password: any(named: 'password'),
+            code: any(named: 'code'),
+          ),
+        );
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'a second TwoFactorSubmitted fired while the first is still in '
+      'flight is dropped -- a resent TOTP code must not double-submit and '
+      'trip 2FA_CODE_ALREADY_USED against itself',
+      setUp: () {
+        when(
+          () => authApi.submit2fa(
+            identifier: any(named: 'identifier'),
+            password: any(named: 'password'),
+            code: any(named: 'code'),
+          ),
+        ).thenAnswer((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return tokenResponse();
+        });
+      },
+      build: buildBloc,
+      seed: () => pending,
+      act: (bloc) {
+        bloc
+          ..add(const TwoFactorSubmitted(code: '123456'))
+          ..add(const TwoFactorSubmitted(code: '123456'));
+      },
+      // The in-flight window above is 20ms; this waits 10x that rather
+      // than 1.5x. A 10ms margin is not a margin on a loaded CI runner --
+      // a scheduling hiccup between the two would make bloc_test stop
+      // collecting before the first flight resolved and fail on a missing
+      // Authenticated, with nothing about the code at fault. Widening the
+      // wait costs nothing (bloc_test returns as soon as the expectation
+      // is met) and changes nothing about what is being proven: the second
+      // event is dropped, so AuthApi is called exactly once.
+      wait: const Duration(milliseconds: 200),
+      expect: () => const [Authenticating(), Authenticated()],
+      verify: (_) {
+        verify(
+          () => authApi.submit2fa(
+            identifier: any(named: 'identifier'),
+            password: any(named: 'password'),
+            code: any(named: 'code'),
+          ),
+        ).called(1);
+      },
+    );
+  });
+
+  group('SessionExpired / SessionRevoked', () {
+    blocTest<AuthBloc, AuthState>(
+      'SessionExpired routes an authenticated session back to '
+      'Unauthenticated -- token clearing already happened upstream in '
+      'RefreshInterceptor, this is purely the UI-side reaction',
+      build: buildBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) => bloc.add(const SessionExpired()),
+      expect: () => const [Unauthenticated()],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'SessionRevoked routes an authenticated session back to '
+      'Unauthenticated the same way',
+      build: buildBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) => bloc.add(const SessionRevoked()),
+      expect: () => const [Unauthenticated()],
+    );
+  });
+
+  group('AccountDeactivated', () {
+    blocTest<AuthBloc, AuthState>(
+      'crypto-shreds local data via PurgeService before landing on '
+      'Unauthenticated',
+      setUp: () {
+        when(() => purgeService.purge()).thenAnswer((_) async => true);
+      },
+      build: buildBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) => bloc.add(const AccountDeactivated()),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => purgeService.purge()).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'a burst of AccountDeactivated events collapses into ONE purge '
+      '(droppable) -- RefreshInterceptor raises this per failing request, '
+      'so a burst of concurrent 401s from a switched-off account produces a '
+      'burst of identical events',
+      setUp: () {
+        when(() => purgeService.purge()).thenAnswer((_) async {
+          // A real purge is a multi-step filesystem + secure-storage
+          // sequence, not an instant one -- without a suspension point here
+          // the events would serialize themselves and the test would pass
+          // even with no transformer at all.
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return true;
+        });
+      },
+      build: buildBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) {
+        bloc
+          ..add(const AccountDeactivated())
+          ..add(const AccountDeactivated())
+          ..add(const AccountDeactivated());
+      },
+      wait: const Duration(milliseconds: 200),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => purgeService.purge()).called(1);
+      },
+    );
+  });
+
+  group('LogoutRequested', () {
+    blocTest<AuthBloc, AuthState>(
+      'revokes the refresh token server-side, clears the local session, '
+      'and lands on Unauthenticated',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: 'a',
+            refreshToken: 'session-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+        when(() => authApi.logout(any())).thenAnswer((_) async {});
+      },
+      build: buildBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) => bloc.add(const LogoutRequested()),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => authApi.logout('session-refresh')).called(1);
+        verify(() => tokenVault.clearSession()).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'still logs out locally even if the server-side revoke call fails -- '
+      'a network blip must not trap the user in an authenticated-looking '
+      'state on their own device',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: 'a',
+            refreshToken: 'session-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+        when(() => authApi.logout(any())).thenThrow(const NetworkException());
+      },
+      build: buildBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) => bloc.add(const LogoutRequested()),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => tokenVault.clearSession()).called(1);
+      },
+    );
+  });
+
+  group('SafeBloc', () {
+    test('emit() is a silent no-op after close() instead of throwing '
+        'StateError -- an in-flight handler continuation racing a disposed '
+        'bloc must not crash the app', () async {
+      final bloc = _CounterBloc();
+      await bloc.close();
+
+      expect(() => bloc.forceEmit(99), returnsNormally);
+      expect(bloc.state, 0);
+    });
+
+    test('for comparison: a plain Bloc (not SafeBloc) really does throw a '
+        'StateError from the same call after close -- confirms the guard '
+        'above is doing real work, not passing by coincidence', () async {
+      final bloc = _UnguardedCounterBloc();
+      await bloc.close();
+
+      expect(() => bloc.forceEmit(99), throwsStateError);
+    });
+
+    test('AuthBloc itself does not throw if the login response arrives after '
+        'the bloc has already been closed', () async {
+      final completer = Completer<LoginResponse>();
+      when(() => authApi.login(any())).thenAnswer((_) => completer.future);
+      final bloc = buildBloc();
+
+      bloc.add(const LoginSubmitted(username: 'coach', password: 'pw'));
+      await Future<void>.delayed(Duration.zero);
+      await bloc.close();
+
+      completer.complete(tokenResponse());
+      await Future<void>.delayed(Duration.zero);
+      // Reaching here without an unhandled exception is the assertion.
+    });
+  });
+}
+
+/// Minimal SafeBloc subclass for exercising the guard directly, isolated
+/// from AuthBloc's own dependencies.
+class _CounterBloc extends SafeBloc<Object, int> {
+  _CounterBloc() : super(0) {
+    on<Object>((event, emit) => emit(state + 1));
+  }
+
+  /// Test-only escape hatch that calls the (guarded) [emit] the way a bug,
+  /// or any future code path that bypasses the handler-scoped `Emitter`,
+  /// might.
+  void forceEmit(int value) => emit(value);
+}
+
+/// A plain [Bloc] (no [SafeBloc] guard) used only as a control in the test
+/// above, to prove `_CounterBloc.forceEmit` not throwing is because of
+/// [SafeBloc]'s override, not some other reason (e.g. the call never
+/// actually reaching `BlocBase.emit`).
+class _UnguardedCounterBloc extends Bloc<Object, int> {
+  _UnguardedCounterBloc() : super(0) {
+    on<Object>((event, emit) => emit(state + 1));
+  }
+
+  void forceEmit(int value) => emit(value);
+}

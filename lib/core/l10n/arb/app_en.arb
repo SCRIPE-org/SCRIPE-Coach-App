@@ -1,0 +1,184 @@
+{
+  "@@locale": "en",
+
+  "appTitle": "SCRIPE Coach",
+  "@appTitle": {
+    "description": "The application name, shown on the splash screen and app bar."
+  },
+
+  "loginTitle": "Sign In",
+  "@loginTitle": {
+    "description": "Heading on the login screen."
+  },
+
+  "loginEmailLabel": "Email",
+  "@loginEmailLabel": {
+    "description": "Label for the email input field on the login screen. Unused by the real login form (Task 21) -- the backend field is `username`, which accepts a username or email value; see loginUsernameLabel. Kept, not removed, since nothing else claims it and no task asked for its removal."
+  },
+
+  "loginUsernameLabel": "Username or Email",
+  "@loginUsernameLabel": {
+    "description": "Label for the login form's identifier field. The backend field is literally `username`, but it accepts either a username or an email value, so the visible label says both."
+  },
+
+  "loginPasswordLabel": "Password",
+  "@loginPasswordLabel": {
+    "description": "Label for the password input field on the login screen."
+  },
+
+  "loginSubmit": "Sign In",
+  "@loginSubmit": {
+    "description": "Label for the login form's submit button."
+  },
+
+  "errorNetwork": "Network error. Check your connection.",
+  "@errorNetwork": {
+    "description": "Shown when a request fails because the device has no network connectivity."
+  },
+
+  "errorTimeout": "Request timed out. Please try again.",
+  "@errorTimeout": {
+    "description": "Shown when a request exceeds its timeout."
+  },
+
+  "errorServer": "Something went wrong on our end. Please try again later.",
+  "@errorServer": {
+    "description": "Shown for unexpected server-side (5xx) errors."
+  },
+
+  "errorValidation": "Please check your input and try again.",
+  "@errorValidation": {
+    "description": "Shown when a request fails validation (4xx client error)."
+  },
+
+  "errorUnknown": "Something went wrong. Please try again.",
+  "@errorUnknown": {
+    "description": "Generic fallback for a failure that doesn't have a more specific message (e.g. an unclassified exception type)."
+  },
+
+  "errorAuthInvalidCredentials": "Incorrect username or password.",
+  "@errorAuthInvalidCredentials": {
+    "description": "Login failure -- backend errorCode AUTH_INVALID_CREDENTIALS (401)."
+  },
+
+  "errorAuthAccountLocked": "This account has been locked. Contact your organization's administrator.",
+  "@errorAuthAccountLocked": {
+    "description": "Login failure -- backend errorCode AUTH_ACCOUNT_LOCKED (401)."
+  },
+
+  "errorAuthAccountDeactivated": "This account has been deactivated. Contact your organization's administrator.",
+  "@errorAuthAccountDeactivated": {
+    "description": "Login failure -- backend errorCode AUTH_ACCOUNT_DEACTIVATED (401). Login-time only; a mid-session deactivation is a different flow (AuthBloc's AccountDeactivated event)."
+  },
+
+  "errorTwoFactorInvalidCode": "That code isn't correct. Please try again.",
+  "@errorTwoFactorInvalidCode": {
+    "description": "2FA failure -- backend errorCode 2FA_INVALID_CODE (422)."
+  },
+
+  "errorTwoFactorCodeAlreadyUsed": "That code has already been used. Enter a new code and try again.",
+  "@errorTwoFactorCodeAlreadyUsed": {
+    "description": "2FA failure -- backend errorCode 2FA_CODE_ALREADY_USED (422)."
+  },
+
+  "errorTwoFactorNotEnabled": "Two-factor verification is no longer enabled for this account.",
+  "@errorTwoFactorNotEnabled": {
+    "description": "2FA failure -- backend errorCode 2FA_NOT_ENABLED (422)."
+  },
+
+  "twoFactorTitle": "Two-Factor Verification",
+  "@twoFactorTitle": {
+    "description": "Heading on the 2FA code-entry screen."
+  },
+
+  "twoFactorCodeLabel": "Verification Code",
+  "@twoFactorCodeLabel": {
+    "description": "Label for the 2FA code input field."
+  },
+
+  "twoFactorSubmit": "Verify",
+  "@twoFactorSubmit": {
+    "description": "Label for the 2FA form's submit button."
+  },
+
+  "lockedTitle": "Locked",
+  "@lockedTitle": {
+    "description": "Heading on the local inactivity-lock screen."
+  },
+
+  "lockedMessage": "Your session is locked due to inactivity.",
+  "@lockedMessage": {
+    "description": "Body message on the local inactivity-lock screen."
+  },
+
+  "lockedReauthButton": "Sign In Again",
+  "@lockedReauthButton": {
+    "description": "Label for the locked screen's re-authenticate action."
+  },
+
+  "offlineBanner": "You're offline. Some features may be unavailable.",
+  "@offlineBanner": {
+    "description": "Persistent banner shown while the device has no connectivity."
+  },
+
+  "settingsTitle": "Settings",
+  "@settingsTitle": {
+    "description": "Heading on the settings screen."
+  },
+
+  "settingsLanguage": "Language",
+  "@settingsLanguage": {
+    "description": "Label for the language setting."
+  },
+
+  "settingsTheme": "Theme",
+  "@settingsTheme": {
+    "description": "Label for the theme setting."
+  },
+
+  "logout": "Log Out",
+  "@logout": {
+    "description": "Label for the logout action."
+  },
+
+  "homeTitle": "Home",
+  "@homeTitle": {
+    "description": "Heading on the home screen, and its bottom-nav tab label."
+  },
+
+  "homeSyncStatusStub": "Sync status: up to date",
+  "@homeSyncStatusStub": {
+    "description": "Static placeholder sync-status line on the home screen. Task 16 built OutboxWorker/SyncService end-to-end but no task has yet wired a live queue-depth/last-synced read into the UI -- this is a stub, not a lie: it deliberately does not claim anything beyond what is always true of the current (Noop) SyncService."
+  },
+
+  "settingsThemeSystem": "System",
+  "@settingsThemeSystem": {
+    "description": "Theme selector option: follow the device's light/dark setting."
+  },
+
+  "settingsThemeLight": "Light",
+  "@settingsThemeLight": {
+    "description": "Theme selector option: always use the light theme."
+  },
+
+  "settingsThemeDark": "Dark",
+  "@settingsThemeDark": {
+    "description": "Theme selector option: always use the dark theme."
+  },
+
+  "settingsAbout": "About",
+  "@settingsAbout": {
+    "description": "Heading for the settings screen's about/version section."
+  },
+
+  "settingsVersion": "Version {version}",
+  "@settingsVersion": {
+    "description": "App version line in the settings screen's about section, e.g. \"Version 1.0.0+1\".",
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+
+  "playersCount": "{count, plural, zero{no players} one{{count} player} two{{count} players} few{{count} players} many{{count} players} other{{count} players}}",
+  "@playersCount": { "placeholders": { "count": { "type": "num" } } }
+}

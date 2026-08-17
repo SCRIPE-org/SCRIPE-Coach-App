@@ -1,0 +1,8 @@
+/* SCRIPE Coach App — layout + adaptive scaffold tokens. Breakpoints by width class, never device brand: 320 small / 360 standard / 390 large mobile / 600 tablet-portrait / 905 expanded. */
+:root{
+--bp-mobile-sm:320px;--bp-mobile:360px;--bp-mobile-lg:390px;--bp-medium:600px;--bp-expanded:905px;
+--content-max:640px;--pane-side-w:360px;--sheet-max-w:640px;--dialog-max-w:480px;
+--appbar-h:56px;--bottomnav-h:64px;--rail-w-compact:72px;--rail-w-expanded:248px;--sticky-action-h:76px;
+--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px);
+--pitch-aspect-portrait:68/98;/* @kind other */--pitch-aspect-landscape:105/68;/* @kind other */--marker-size:44px;--marker-size-sm:36px;
+}

@@ -1,0 +1,253 @@
+import 'package:bloc_concurrency/bloc_concurrency.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:scripe_coach/core/auth/auth_event.dart';
+import 'package:scripe_coach/core/auth/auth_state.dart';
+import 'package:scripe_coach/core/auth/safe_bloc.dart';
+import 'package:scripe_coach/core/auth/token_vault.dart';
+import 'package:scripe_coach/core/db/purge_service.dart';
+import 'package:scripe_coach/core/errors/app_exception.dart';
+import 'package:scripe_coach/core/sync/offline_lease.dart';
+import 'package:scripe_coach/features/auth/data/auth_api.dart';
+import 'package:scripe_coach/features/auth/data/models/login_request.dart';
+import 'package:scripe_coach/features/auth/data/models/login_response.dart';
+
+/// The coach app's login/session state machine -- five backend-verified
+/// states, corrected 2026-08-17 from an original 6-branch design that was
+/// based on the Identity module's *admin* flow rather than the coach one
+/// (see design spec §7.2, Task 13's finding). See `AuthState`'s doc
+/// comments for what each state means and `AuthEvent`'s for each event.
+///
+/// ## Where the pending 2FA credentials live
+///
+/// [Requires2FA] carries the username/password that got the flow there,
+/// rather than this bloc stashing them in a private field. That keeps every
+/// transition a pure function of "current state + incoming event," which
+/// is what makes `seed:`-based `bloc_test` cases possible for the 2FA
+/// branches without first replaying a `LoginSubmitted`.
+///
+/// ## Why `LoginSubmitted` and `TwoFactorSubmitted` are both `droppable()`
+///
+/// The brief only requires it for `LoginSubmitted` (ordinary double-tap
+/// protection). `TwoFactorSubmitted` gets the same transformer for a
+/// sharper reason: a resent TOTP/backup code is not idempotent on this
+/// backend -- `VerifyUser2FACommandHandler` rejects a replayed code with
+/// `2FA_CODE_ALREADY_USED` (see `AuthApi.submit2fa`'s doc comment). Without
+/// `droppable()`, a double-tap on the 2FA submit button would send the same
+/// code twice concurrently and could turn a *correct* code into a
+/// self-inflicted `2FA_CODE_ALREADY_USED` failure on the second flight.
+///
+/// ## Why `AppStarted` and `AccountDeactivated` are `droppable()` too
+///
+/// Both handlers can reach [PurgeService.purge] -- a destructive,
+/// non-atomic sequence (destroy the DB key, close the handle, delete the
+/// file and its `-wal`/`-shm` sidecars, delete the attachment cache). Two
+/// of those overlapping is not something the operation is written to
+/// survive, and both events genuinely arrive more than once:
+///
+///  - `AppStarted` is dispatched twice by design -- once by the composition
+///    root during `bootstrap()`, once again from `SplashView.initState` --
+///    and on an expired-lease cold start both would otherwise purge
+///    concurrently.
+///  - `AccountDeactivated` is raised by `RefreshInterceptor` per failing
+///    request, so a burst of concurrent 401s from a switched-off account
+///    produces a burst of identical events.
+///
+/// `droppable()` is the right transformer rather than `sequential()` in
+/// both cases: the second event carries no new information, so running it
+/// after the first is pure waste, not correctness.
+class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
+  AuthBloc({
+    required this._authApi,
+    required this._tokenVault,
+    required this._purgeService,
+    required this._offlineLease,
+  }) : super(const AuthUnknown()) {
+    on<AppStarted>(_onAppStarted, transformer: droppable());
+    on<LoginSubmitted>(_onLoginSubmitted, transformer: droppable());
+    on<TwoFactorSubmitted>(_onTwoFactorSubmitted, transformer: droppable());
+    on<SessionExpired>(_onSessionExpired);
+    on<SessionRevoked>(_onSessionRevoked);
+    on<LogoutRequested>(_onLogoutRequested);
+    on<AccountDeactivated>(_onAccountDeactivated, transformer: droppable());
+  }
+
+  final AuthApi _authApi;
+  final TokenVault _tokenVault;
+  final PurgeService _purgeService;
+  final OfflineLease _offlineLease;
+
+  /// Restores whatever session is already on disk -- and, **as part of the
+  /// same handler, before ever emitting [Authenticated]**, checks whether
+  /// the offline lease has expired (design spec §8/§9.4: "offline lease
+  /// expires while offline -> reads refused, shred, re-bootstrap on
+  /// reconnect").
+  ///
+  /// ## Why the lease check lives here and not in the splash screen
+  ///
+  /// An earlier version of this had `SplashView` perform the lease check
+  /// itself, independently of this handler, after this handler had already
+  /// emitted [Authenticated]. That created a real race: `bootstrap()`
+  /// raises the *first* `AppStarted` before `runApp` is even called, giving
+  /// this handler a substantial head start; the router's `authRedirect`
+  /// (Task 19) evacuates `/splash` the *instant* `AuthState` resolves to
+  /// [Authenticated] -- which it does correctly and immediately, that is
+  /// its whole job. Given the head start, the router very likely unmounts
+  /// `SplashView` before its independent, comparable-latency lease check
+  /// finishes. A `PurgeService.purge()` call the screen fires is not itself
+  /// racy (it doesn't need `mounted`), but the *correction* -- resettling
+  /// `AuthState` back to [Unauthenticated] afterward -- was gated on
+  /// `mounted` and got silently skipped once the widget was already gone.
+  /// Net effect: local data genuinely crypto-shredded, but `AuthState`
+  /// stuck on [Authenticated] with nothing to correct it -- the exact
+  /// failure mode [OfflineLease]'s own doc comment calls the lease the
+  /// "actual security boundary" against.
+  ///
+  /// Folding the check into this single async handler removes the race
+  /// structurally rather than trying to win it: [Authenticated] is never
+  /// emitted for a session whose lease has already expired, because the
+  /// lease is checked (and, if needed, purged) *before* the only `emit`
+  /// call that could produce [Authenticated] is reached. There is no
+  /// widget-lifecycle dimension left to race against.
+  Future<void> _onAppStarted(AppStarted event, Emitter<AuthState> emit) async {
+    final session = await _tokenVault.readSession();
+    if (session == null) {
+      emit(const Unauthenticated());
+      return;
+    }
+
+    final leaseStatus = await _offlineLease.check(DateTime.now());
+    if (leaseStatus == LeaseStatus.expired) {
+      // Deliberately not wrapped in a try/catch: `PurgeService.purge`'s own
+      // doc comment guarantees the security-critical step (destroying the
+      // encryption key) completes before any of the best-effort cleanup
+      // steps that could throw, so there is nothing safe to paper over
+      // here. If this throws, it is a genuine failure worth surfacing
+      // through the same path every other uncaught handler exception
+      // already takes (`Bloc.onError` -> `AppBlocObserver`, wired in
+      // bootstrap()) -- and critically, no `emit` has happened yet, so the
+      // state simply stays wherever it was (`AuthUnknown` on a cold start)
+      // rather than ever showing `Authenticated` over data whose lease has
+      // expired.
+      await _purgeService.purge();
+      emit(const Unauthenticated());
+      return;
+    }
+
+    emit(const Authenticated());
+  }
+
+  Future<void> _onLoginSubmitted(
+    LoginSubmitted event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(const Authenticating());
+    try {
+      final response = await _authApi.login(
+        LoginRequest(username: event.username, password: event.password),
+      );
+      if (response.requires2fa) {
+        emit(Requires2FA(username: event.username, password: event.password));
+        return;
+      }
+      await _saveSession(response);
+      emit(const Authenticated());
+    } on AppException catch (error) {
+      // Covers every real login-time failure, including a 401
+      // AUTH_ACCOUNT_DEACTIVATED -- that one is just a login-form error
+      // here (no local session exists yet to purge). A *mid-session*
+      // deactivation is a different signal entirely; see
+      // [_onAccountDeactivated].
+      emit(Unauthenticated(error: error));
+    }
+  }
+
+  Future<void> _onTwoFactorSubmitted(
+    TwoFactorSubmitted event,
+    Emitter<AuthState> emit,
+  ) async {
+    final pending = state;
+    if (pending is! Requires2FA) {
+      // No credentials to verify the code against -- a stray or duplicate
+      // event with nothing to attach it to. Nothing to do.
+      return;
+    }
+
+    emit(const Authenticating());
+    try {
+      final response = await _authApi.submit2fa(
+        identifier: pending.username,
+        password: pending.password,
+        code: event.code,
+      );
+      await _saveSession(response);
+      emit(const Authenticated());
+    } on AppException catch (error) {
+      // Deliberate design choice (brief left this open): stay on
+      // Requires2FA with the error attached rather than bouncing back to
+      // Unauthenticated, so the user can retry the code without
+      // re-entering their username and password.
+      emit(
+        Requires2FA(
+          username: pending.username,
+          password: pending.password,
+          error: error,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onSessionExpired(
+    SessionExpired event,
+    Emitter<AuthState> emit,
+  ) async {
+    // Token clearing already happened upstream (RefreshInterceptor's hard
+    // -logout path, design spec §7.1) before this event was raised -- this
+    // handler is purely the UI-side reaction.
+    emit(const Unauthenticated());
+  }
+
+  Future<void> _onSessionRevoked(
+    SessionRevoked event,
+    Emitter<AuthState> emit,
+  ) async {
+    // Same contract as SessionExpired -- see AuthEvent.SessionRevoked's
+    // doc comment for why this is a separate event despite the identical
+    // outcome here.
+    emit(const Unauthenticated());
+  }
+
+  Future<void> _onLogoutRequested(
+    LogoutRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    final session = await _tokenVault.readSession();
+    if (session != null) {
+      try {
+        await _authApi.logout(session.refreshToken);
+      } on AppException {
+        // Best-effort server-side revoke: a network blip must not trap
+        // the user in an authenticated-looking state on their own device.
+        // Local logout proceeds unconditionally below either way.
+      }
+    }
+    // Deliberately TokenVault.clearSession(), not PurgeService.purge() --
+    // a voluntary logout removes this device's session, it does not
+    // crypto-shred the local database the way AccountDeactivated does.
+    await _tokenVault.clearSession();
+    emit(const Unauthenticated());
+  }
+
+  Future<void> _onAccountDeactivated(
+    AccountDeactivated event,
+    Emitter<AuthState> emit,
+  ) async {
+    await _purgeService.purge();
+    emit(const Unauthenticated());
+  }
+
+  Future<void> _saveSession(LoginResponse response) => _tokenVault.saveSession(
+    accessToken: response.accessToken,
+    refreshToken: response.refreshToken,
+    accessExpiresAt: response.accessExpiresAt,
+  );
+}

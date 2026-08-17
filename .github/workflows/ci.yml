@@ -1,0 +1,38 @@
+name: ci
+on: [push, pull_request]
+
+# One run per ref. A push that supersedes an in-flight run cancels it instead
+# of racing it -- the older result is about to be irrelevant anyway, and the
+# Android build step below is the long pole.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned to an exact version, not just `channel: stable`. `stable`
+      # moves, and when it does it moves the analyzer, the linter and the
+      # generators all at once -- which turns an unrelated PR red (or, worse,
+      # green) for reasons that have nothing to do with its diff. Bump this
+      # deliberately, as its own commit. Keep it in step with the version the
+      # generated files below were produced with.
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.0
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze --fatal-infos
+      - run: flutter test
+      # The committed generated files must match their sources. Both
+      # generators are deterministic here (exact Flutter version above,
+      # committed pubspec.lock), so any diff means someone edited an .arb or
+      # an annotated model and did not re-run the generator -- which is
+      # invisible until a build picks the stale output up.
+      - run: flutter gen-l10n
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: git diff --exit-code
+      - run: cp env/example.json env/dev.json && flutter build apk --debug --flavor dev --dart-define-from-file=env/dev.json
