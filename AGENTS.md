@@ -131,6 +131,74 @@ lib/
     └── settings/
 ```
 
+### 3.4 Coding conventions (Bloc, DI/SOLID, l10n) — binding, not optional style
+
+These are enforced by the codebase today, not aspirational. Match them exactly rather than
+introducing a parallel style.
+
+**Bloc:**
+- Every bloc extends `SafeBloc<Event, State>` (`lib/core/auth/safe_bloc.dart`), never `Bloc`
+  directly — it overrides `emit` to no-op after close instead of throwing, closing a real
+  "emit after close" crash class. If you write a new bloc and it extends `Bloc`, that's wrong.
+- Events and States are `sealed class ... extends Equatable` (see `auth_event.dart`,
+  `auth_state.dart`) — never a loose class hierarchy or an enum-with-payload workaround.
+  Sealed lets the compiler force exhaustive handling in every `switch`.
+- Every event handler declares an explicit `transformer:` — `droppable()` is the default for
+  anything triggered by a tappable button or app-lifecycle event (prevents double-submit /
+  duplicate-dispatch races; see `auth_bloc.dart`'s doc comments for the concrete reasoning
+  per event). Don't leave a handler on the bloc_concurrency default without deciding — a
+  handler with no transformer argument silently gets `concurrent()`, which is almost never
+  what a mutation-triggering event wants.
+- Screen structure is a three-file split, not one fat widget: `<name>_view.dart` (the
+  `StatelessWidget`/route entry, wraps `BlocProvider`), a `BlocConsumer`/`BlocBuilder` inside
+  it, and `widgets/<name>_view_body.dart` (the actual layout, takes `state` as a plain
+  constructor argument — no bloc access inside the body). See
+  `features/auth/presentation/views/login_view.dart` +
+  `views/widgets/login_view_body.dart` for the canonical shape. This keeps the body testable
+  with a `pumpWidget` and a literal state value, no bloc/mocking required.
+- `AppBlocObserver` (`lib/app/app_bloc_observer.dart`) is registered once, in `bootstrap.dart`.
+  Its event/transition stream doubles as the audit trail for user-intent — don't build a
+  parallel logging path for the same thing.
+
+**Dependency inversion / SOLID:** `get_it` lives only in `lib/core/di/` (§3.2) — that's the
+one place allowed to know a concrete implementation exists. Everywhere else depends on an
+`abstract class`/`abstract interface class` and receives its implementation via constructor
+injection: `AuthTokenRefresher` (interface) / `HttpAuthTokenRefresher` (impl), `SyncService` /
+`NoopSyncService`, `CrashReporter`, `KeyValueStore`, `CipherProbe` are the existing examples —
+follow that shape for any new cross-cutting capability rather than a concrete class referenced
+directly from a Bloc or use-case command. This is the Dependency Inversion Principle applied
+literally, and it's what makes `bloc_test` possible without a real backend/database in the
+loop. Single-responsibility follows from §3.1's layering — a Bloc that reaches into dio/drift
+directly, or a repository/API class that also contains presentation logic, is a layering
+violation, not a style nit (see §3.1's rules for the specific "Blocs never touch dio or drift
+directly" line). There is no separate `Repository` base class or naming convention beyond
+this — don't invent a `FooRepository` suffix pattern that isn't already established for a
+given feature; match `AuthApi`'s shape (a plain data-access class the Bloc/use-case command
+depends on) unless the abstraction genuinely needs a swappable implementation, in which case
+follow the `AuthTokenRefresher` interface-plus-impl shape above.
+
+**Localization (`lib/core/l10n/`, `ar` + `en` — see §4.2 for voice/content rules, this is the
+mechanical/coding side):**
+- Every user-facing string goes through `AppLocalizations` (gen-l10n from
+  `lib/core/l10n/arb/*.arb`) — no bare string literals in `Text(...)`. Both `.arb` files must
+  stay in exact key parity; a key added to `app_en.arb` without its `app_ar.arb` counterpart
+  is a broken build for Arabic users, not a follow-up task.
+- Plurals use all **six** ICU categories (`zero`, `one`, `two`, `few`, `many`, `other`) in
+  Arabic — not the English three-category (`one`/`other`, sometimes `zero`) shortcut. Arabic
+  plural rules are genuinely six-way; under-specifying silently falls back to `other` for
+  forms you didn't write, which reads as broken grammar to native speakers, not a missing
+  edge case.
+- Numerals are **Western Arabic digits (0–9) in both locales, always** — this app deliberately
+  does not rely on `intl`'s locale-driven digit substitution (see spec D10 for why: Arabic-Indic
+  digits read as a bug to this app's actual users, not a localization win).
+- `AppSwitch`/toggle widgets stay **LTR-pinned in both locales** — never mirrored, never
+  wrapped in a `Directionality`-forcing container to force the flip. This is the one
+  deliberate RTL exception in the whole app; everything else (padding, alignment, icon
+  direction, layout order) does mirror LTR↔RTL normally.
+- Golden tests render Ahem glyphs (layout geometry only, never real Arabic shaping) — manual
+  RTL review is mandatory for any UI change; see the README's RTL review checklist for the
+  actual steps.
+
 ---
 
 ## 4. Design system & product specification — READ BEFORE BUILDING ANY SCREEN
@@ -252,9 +320,15 @@ Full detail, citations, and the correction's own record: architecture spec §7.2
   treat every data-exposure question with that weight)
 - Migration/data loss
 
-**Target security posture:** OWASP MASVS **MAS-L2** test profile before pilot (not "L1" —
-MASVS v2 removed control-level L1/L2 labels; MASVS-AUTH's tests are entirely L2-tier, and
-this app's data justifies that bar). Full compliance matrix: architecture spec §17.
+**Target security posture:** OWASP **MASVS/MASTG** (Mobile Application Security Verification
+Standard / Testing Guide) **MAS-L2** test profile before pilot (not "L1" — MASVS v2 removed
+control-level L1/L2 labels; MASVS-AUTH's tests are entirely L2-tier, and this app's data
+justifies that bar). **This is deliberately not OWASP ASVS** — ASVS is OWASP's *web/API*
+application standard; it's the right bar for `SCRIPE-Backend`'s HTTP surface, not for a mobile
+client binary. If a task or a requirement says "ASVS" in the context of this repo specifically,
+that's very likely meant as MASVS — check before treating it as a literal ASVS control, since
+several ASVS categories (server-side session management, HTTP security headers) don't apply to
+a mobile client at all. Full MASVS compliance matrix: architecture spec §17.
 
 **Offline containment:** server-side revocation cannot reach an offline device. The offline
 lease (`lib/core/sync/offline_lease.dart`) is the actual security boundary for that case —
