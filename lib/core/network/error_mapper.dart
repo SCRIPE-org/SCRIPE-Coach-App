@@ -19,7 +19,7 @@ import 'package:scripe_coach/core/errors/app_exception.dart';
 ///   [DioExceptionType.connectionError]) -> [NetworkException]
 /// - connect/send/receive/transform timeouts -> [TimeoutException]
 /// - 401 -> [UnauthorizedException] (`code` from the response body's
-///   `code` field, e.g. `SESSION_EXPIRED`)
+///   `errorCode` field, e.g. `SESSION_EXPIRED`)
 /// - 403 -> [ForbiddenException]
 /// - **422 -> [ValidationException]** with `fieldErrors` parsed from the
 ///   body's `errors` map -- **not 400**. This backend returns validation
@@ -110,12 +110,26 @@ class ErrorMapper {
     }
   }
 
-  /// Pulls the backend's machine-readable `code` field (e.g.
+  /// Pulls the backend's machine-readable `errorCode` field (e.g.
   /// `SESSION_EXPIRED`, `AUTH_ACCOUNT_DEACTIVATED`) out of a JSON error
   /// body, if present.
+  ///
+  /// The field is `errorCode`, not `code` -- verified against the real
+  /// wire shape while implementing Task 13 (`AuthApi`): the backend's
+  /// `ErrorResponse` record (`Core.Application.Common.ErrorResponse`) has
+  /// a property named `ErrorCode`, camelCased by the API's JSON options
+  /// (`AddJsonOptions` in `ServiceExtensions.cs`, and independently
+  /// confirmed by `AppJsonContext`'s `[JsonSerializable(typeof(ErrorResponse))]`
+  /// + `PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase`) to
+  /// `errorCode`. This class previously read `code`, a field this backend
+  /// never sends -- every mapped [AppException.code] silently came back
+  /// `null`, which meant `RefreshInterceptor`'s `accountDeactivatedCode`
+  /// branch (see its doc comment) could never match a real response and a
+  /// deactivated coach's device would skip the stronger local purge that
+  /// branch exists to trigger.
   static String? _extractCode(dynamic body) {
-    if (body is Map && body['code'] is String) {
-      return body['code'] as String;
+    if (body is Map && body['errorCode'] is String) {
+      return body['errorCode'] as String;
     }
     return null;
   }

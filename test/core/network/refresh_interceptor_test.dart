@@ -147,7 +147,7 @@ DioException _unauthorized({
     response: Response<dynamic>(
       requestOptions: options,
       statusCode: statusCode,
-      data: <String, dynamic>{'code': ?code},
+      data: <String, dynamic>{'errorCode': ?code},
     ),
   );
 }
@@ -184,7 +184,7 @@ void main() {
     final mainAdapter = _FakeAdapter(
       mainHandler ??
           (_) async => _jsonBody(401, <String, dynamic>{
-            'code': 'SESSION_EXPIRED',
+            'errorCode': 'SESSION_EXPIRED',
           }),
     );
     final replayAdapter = _FakeAdapter(
@@ -509,7 +509,7 @@ void main() {
       final stack = buildStack(
         refresher: refresher,
         mainHandler: (_) async =>
-            _jsonBody(500, <String, dynamic>{'code': 'SERVER_ERROR'}),
+            _jsonBody(500, <String, dynamic>{'errorCode': 'SERVER_ERROR'}),
       );
 
       final results = await settleAll(<Future<Object?>>[
@@ -527,7 +527,7 @@ void main() {
       final stack = buildStack(
         refresher: refresher,
         mainHandler: (_) async =>
-            _jsonBody(401, <String, dynamic>{'code': 'INVALID_CREDENTIALS'}),
+            _jsonBody(401, <String, dynamic>{'errorCode': 'INVALID_CREDENTIALS'}),
       );
 
       final results = await settleAll(<Future<Object?>>[
@@ -561,7 +561,7 @@ void main() {
       final stack = buildStack(
         refresher: refresher,
         mainHandler: (_) async => _jsonBody(401, <String, dynamic>{
-          'code': 'AUTH_ACCOUNT_DEACTIVATED',
+          'errorCode': 'AUTH_ACCOUNT_DEACTIVATED',
         }),
       );
 
@@ -585,7 +585,7 @@ void main() {
       final stack = buildStack(
         refresher: refresher,
         replayHandler: (_) async =>
-            _jsonBody(401, <String, dynamic>{'code': 'SESSION_EXPIRED'}),
+            _jsonBody(401, <String, dynamic>{'errorCode': 'SESSION_EXPIRED'}),
       );
 
       final results = await settleAll(<Future<Object?>>[

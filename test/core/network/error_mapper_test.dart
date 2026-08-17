@@ -42,7 +42,7 @@ void main() {
     for (final entry in table.entries) {
       test('${entry.key} -> ${entry.value}', () {
         final result = ErrorMapper.map(
-          _badResponse(entry.key, data: {'code': 'X'}),
+          _badResponse(entry.key, data: {'errorCode': 'X'}),
         );
         expect(result.runtimeType, entry.value);
       });
@@ -51,7 +51,7 @@ void main() {
 
   group('ErrorMapper.map -- accepts a raw Response directly (not just DioException)', () {
     test('409 Response -> ConflictException', () {
-      final result = ErrorMapper.map(_response(409, data: {'code': 'X'}));
+      final result = ErrorMapper.map(_response(409, data: {'errorCode': 'X'}));
       expect(result, isA<ConflictException>());
     });
 
@@ -97,7 +97,7 @@ void main() {
 
     test('empty fieldErrors when the body has no errors map', () {
       final result = ErrorMapper.map(
-        _badResponse(422, data: {'code': 'VALIDATION'}),
+        _badResponse(422, data: {'errorCode': 'VALIDATION'}),
       );
 
       expect(result, isA<ValidationException>());
@@ -116,9 +116,9 @@ void main() {
   });
 
   group('backend error code propagation', () {
-    test('401 carries the body\'s code field onto UnauthorizedException', () {
+    test('401 carries the body\'s errorCode field onto UnauthorizedException', () {
       final result = ErrorMapper.map(
-        _badResponse(401, data: {'code': 'SESSION_EXPIRED'}),
+        _badResponse(401, data: {'errorCode': 'SESSION_EXPIRED'}),
       );
 
       expect(result, isA<UnauthorizedException>());
@@ -127,7 +127,7 @@ void main() {
 
     test('401 with AUTH_ACCOUNT_DEACTIVATED code is preserved', () {
       final result = ErrorMapper.map(
-        _badResponse(401, data: {'code': 'AUTH_ACCOUNT_DEACTIVATED'}),
+        _badResponse(401, data: {'errorCode': 'AUTH_ACCOUNT_DEACTIVATED'}),
       );
 
       expect(
@@ -212,7 +212,7 @@ void main() {
       final error = DioException(
         requestOptions: _options(),
         type: DioExceptionType.badResponse,
-        response: _response(401, data: {'code': 'SESSION_EXPIRED'}),
+        response: _response(401, data: {'errorCode': 'SESSION_EXPIRED'}),
         error: classified,
       );
 
