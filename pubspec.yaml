@@ -68,6 +68,19 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+# Routes package:sqlite3's native asset build hook through the
+# SQLite3MultipleCiphers build instead of the plain sqlite3 build, so the
+# NativeDatabase drift opens (see lib/core/db/database_opener.dart) is
+# actually capable of encryption at rest. This is drift's current
+# documented path for encryption (sqlcipher_flutter_libs and
+# sqlite3_flutter_libs are both EOL) -- see
+# https://pub.dev/documentation/sqlite3/latest/topics/hook-topic.html,
+# "Default binaries" section, which this exact syntax is copied from.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
