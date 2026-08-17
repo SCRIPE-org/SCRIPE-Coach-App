@@ -1,95 +1,61 @@
 // REDESIGN-PENDING
 //
 // View -> BlocConsumer wrapper -> body widget file convention, same shape
-// as the other auth screens. This view is stateful (unlike its siblings)
-// because it owns the offline-lease check below, which is local UI state,
-// not part of AuthState.
-
-import 'dart:async';
+// as the other auth screens. Still a StatefulWidget (unlike its stateless
+// siblings) so [initState] can dispatch AppStarted exactly once per mount
+// rather than on every build.
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
 import 'package:scripe_coach/core/auth/auth_event.dart';
 import 'package:scripe_coach/core/auth/auth_state.dart';
-import 'package:scripe_coach/core/db/purge_service.dart';
-import 'package:scripe_coach/core/sync/offline_lease.dart';
 import 'package:scripe_coach/features/auth/presentation/views/widgets/splash_view_body.dart';
 
-/// The splash screen. Two jobs, both fire-and-forget from [initState]:
+/// The splash screen. Dispatches [AppStarted] from [initState] to resolve
+/// whatever session is already on disk. The composition root (Task 20)
+/// already dispatches this once during `bootstrap()`, before this screen
+/// ever exists, so the shell is functional immediately; dispatching it
+/// again here is idempotent and keeps this screen self-sufficient if it is
+/// ever reached a different way (e.g. a widget test that pumps it
+/// directly, without going through `bootstrap()`).
 ///
-/// 1. Dispatch [AppStarted] to resolve whatever session is already on disk.
-///    The composition root (Task 20) already dispatches this once during
-///    bootstrap, before this screen ever exists, so the shell is
-///    functional immediately; dispatching it again here is idempotent (a
-///    pure `TokenVault` read) and keeps this screen self-sufficient if it
-///    is ever reached a different way (e.g. a widget test that pumps it
-///    directly, without going through `bootstrap()`).
-/// 2. Check [OfflineLease.check] and, if it reports [LeaseStatus.expired],
-///    crypto-shred via [PurgeService.purge] before re-dispatching
-///    [AppStarted] -- design spec §8/§9.4: "offline lease expires while
-///    offline -> reads refused, shred, re-bootstrap on reconnect." This is
-///    the "re-bootstrap" half of that sentence; `AuthBloc` has no dedicated
-///    "lease expired" event (Task 14 fixed the event set at 7 members, all
-///    backend-verified), so the purge is invoked directly here rather than
-///    routed through an `AuthEvent` that would misdescribe *why* it
-///    happened. Re-dispatching [AppStarted] afterward is what settles
-///    `AuthState` into `Unauthenticated` (the purge clears the vault
-///    session too, see `PurgeService`/`TokenVault.purgeAll`), overriding
-///    whatever the very first `AppStarted` (DI's) already restored before
-///    this lease check had a chance to run.
+/// ## Where the offline-lease-expiry check went
 ///
-/// A failure during the lease check/purge (e.g. `PurgeService.purge`
-/// throwing) is caught and surfaced as a minimal inline error state rather
-/// than crashing -- see [SplashViewBody]. This is a narrower instance of
-/// the same "don't let it crash silently" concern Task 20 raised about
-/// `DatabaseOpener`'s `CIPHER_MISSING` hard stop; that specific failure
-/// happens earlier, inside `bootstrap()`, *before* this widget (or any
-/// widget) ever mounts -- see `bootstrap.dart`'s own doc comment for why
-/// the fix for that one lives there instead of here.
+/// An earlier version of this screen also performed the design spec
+/// §8/§9.4 offline-lease check itself, independently of `AuthBloc`'s own
+/// `AppStarted` handling, and purged local data directly if the lease had
+/// expired. That created a real race with the router: `authRedirect`
+/// (Task 19) evacuates `/splash` the instant `AuthState` resolves to
+/// `Authenticated` -- correctly and immediately, that's its whole job --
+/// which could unmount this screen before its independent lease check
+/// finished, leaving data crypto-shredded but `AuthState` stuck on
+/// `Authenticated` with nothing left to correct it (the purge call wasn't
+/// racy; the `mounted`-gated correction afterward was). Task 21's fix
+/// round moved the lease check into `AuthBloc._onAppStarted` itself, so
+/// `Authenticated` is never emitted for a session whose lease has already
+/// expired -- see that handler's doc comment for the full account. This
+/// screen no longer needs (or takes) any constructor dependencies of its
+/// own as a result.
 class SplashView extends StatefulWidget {
-  const SplashView({
-    required this.offlineLease,
-    required this.purgeService,
-    super.key,
-  });
-
-  final OfflineLease offlineLease;
-  final PurgeService purgeService;
+  const SplashView({super.key});
 
   @override
   State<SplashView> createState() => _SplashViewState();
 }
 
 class _SplashViewState extends State<SplashView> {
-  Object? _leaseCheckError;
-
   @override
   void initState() {
     super.initState();
     context.read<AuthBloc>().add(const AppStarted());
-    unawaited(_checkOfflineLease());
-  }
-
-  Future<void> _checkOfflineLease() async {
-    try {
-      final status = await widget.offlineLease.check(DateTime.now());
-      if (status != LeaseStatus.expired) return;
-
-      await widget.purgeService.purge();
-      if (!mounted) return;
-      context.read<AuthBloc>().add(const AppStarted());
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _leaseCheckError = error);
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<AuthBloc, AuthState>(
       listener: (context, state) {},
-      builder: (context, state) => SplashViewBody(error: _leaseCheckError),
+      builder: (context, state) => const SplashViewBody(),
     );
   }
 }

@@ -11,6 +11,7 @@ import 'package:scripe_coach/core/auth/safe_bloc.dart';
 import 'package:scripe_coach/core/auth/token_vault.dart';
 import 'package:scripe_coach/core/db/purge_service.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
+import 'package:scripe_coach/core/sync/offline_lease.dart';
 import 'package:scripe_coach/features/auth/data/auth_api.dart';
 import 'package:scripe_coach/features/auth/data/models/login_request.dart';
 import 'package:scripe_coach/features/auth/data/models/login_response.dart';
@@ -21,19 +22,24 @@ class MockTokenVault extends Mock implements TokenVault {}
 
 class MockPurgeService extends Mock implements PurgeService {}
 
+class MockOfflineLease extends Mock implements OfflineLease {}
+
 void main() {
   late MockAuthApi authApi;
   late MockTokenVault tokenVault;
   late MockPurgeService purgeService;
+  late MockOfflineLease offlineLease;
 
   setUpAll(() {
     registerFallbackValue(const LoginRequest(username: '', password: ''));
+    registerFallbackValue(DateTime.utc(2020));
   });
 
   setUp(() {
     authApi = MockAuthApi();
     tokenVault = MockTokenVault();
     purgeService = MockPurgeService();
+    offlineLease = MockOfflineLease();
     // Every branch that reaches Authenticated calls this -- stub it once
     // here so individual tests only override it if they need to assert
     // the exact arguments.
@@ -45,12 +51,19 @@ void main() {
       ),
     ).thenAnswer((_) async {});
     when(() => tokenVault.clearSession()).thenAnswer((_) async {});
+    // Every AppStarted branch that finds a session also consults the
+    // offline lease now (Task 21's fix round) -- default to "active" so
+    // only the tests that specifically care about lease expiry need to
+    // override this.
+    when(() => offlineLease.check(any()))
+        .thenAnswer((_) async => LeaseStatus.active);
   });
 
   AuthBloc buildBloc() => AuthBloc(
     authApi: authApi,
     tokenVault: tokenVault,
     purgeService: purgeService,
+    offlineLease: offlineLease,
   );
 
   LoginResponse tokenResponse({bool requires2fa = false}) => LoginResponse(
@@ -62,7 +75,8 @@ void main() {
 
   group('AppStarted', () {
     blocTest<AuthBloc, AuthState>(
-      'a session already in the vault resolves straight to Authenticated',
+      'a session already in the vault, with an active lease, resolves '
+      'straight to Authenticated',
       setUp: () {
         when(() => tokenVault.readSession()).thenAnswer(
           (_) async => SessionTokens(
@@ -71,20 +85,66 @@ void main() {
             accessExpiresAt: DateTime.utc(2027),
           ),
         );
+        when(() => offlineLease.check(any()))
+            .thenAnswer((_) async => LeaseStatus.active);
       },
       build: buildBloc,
       act: (bloc) => bloc.add(const AppStarted()),
       expect: () => const [Authenticated()],
+      verify: (_) {
+        verifyNever(() => purgeService.purge());
+      },
     );
 
     blocTest<AuthBloc, AuthState>(
-      'no session in the vault resolves to Unauthenticated',
+      'no session in the vault resolves to Unauthenticated without ever '
+      'consulting the offline lease -- there is nothing to check the lease '
+      'against when there was no session to begin with',
       setUp: () {
         when(() => tokenVault.readSession()).thenAnswer((_) async => null);
       },
       build: buildBloc,
       act: (bloc) => bloc.add(const AppStarted()),
       expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verifyNever(() => offlineLease.check(any()));
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'a session restored from the vault with an EXPIRED offline lease '
+      'purges local data and resolves to Unauthenticated -- and, critically, '
+      'NEVER emits Authenticated even transiently. This is the fix for the '
+      'splash/router race a prior version of this flow had: because the '
+      'lease is checked (and purged, if needed) inside this same async '
+      'handler before the one `emit` that could produce Authenticated is '
+      'ever reached, there is no widget-lifecycle window during which the '
+      'router could observe -- and navigate off of -- a stale Authenticated '
+      'state over data whose lease has already expired.',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: 'a',
+            refreshToken: 'r',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+        when(() => offlineLease.check(any()))
+            .thenAnswer((_) async => LeaseStatus.expired);
+        when(() => purgeService.purge()).thenAnswer((_) async => true);
+      },
+      build: buildBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      // A single Unauthenticated emission -- not [Authenticated(),
+      // Unauthenticated()]. bloc_test's `expect` asserts the exact ordered
+      // sequence of every state this handler produces, so if Authenticated
+      // were emitted even momentarily before being corrected, this
+      // assertion would fail. It cannot pass "by accident" the way a purely
+      // widget-level test racing real async gaps might.
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => purgeService.purge()).called(1);
+      },
     );
   });
 

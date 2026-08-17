@@ -5,19 +5,14 @@
 import 'package:flutter/material.dart';
 import 'package:scripe_coach/core/l10n/arb/app_localizations.dart';
 import 'package:scripe_coach/core/theme/scripe_tokens.dart';
-import 'package:scripe_coach/core/widgets/app_error_state.dart';
 import 'package:scripe_coach/core/widgets/app_loading.dart';
 import 'package:scripe_coach/core/widgets/app_scaffold.dart';
 
-/// [error] is non-null only when [SplashView]'s offline-lease check/purge
-/// itself failed -- not a full recovery flow (this is a skeleton), just a
-/// legible stop instead of a silent crash. `null` is the overwhelmingly
-/// common case: a loading indicator while `AuthBloc` settles and the
-/// router's redirect authority carries the user off this screen.
+/// A loading indicator while `AuthBloc` settles `AppStarted` (including its
+/// offline-lease check -- see `SplashView`'s doc comment) and the router's
+/// redirect authority carries the user off this screen.
 class SplashViewBody extends StatelessWidget {
-  const SplashViewBody({required this.error, super.key});
-
-  final Object? error;
+  const SplashViewBody({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -27,19 +22,17 @@ class SplashViewBody extends StatelessWidget {
     return AppScaffold(
       showBackButton: false,
       body: Center(
-        child: error != null
-            ? AppErrorState(message: l10n.errorUnknown)
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    l10n.appTitle,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  SizedBox(height: tokens.padL.top),
-                  const AppLoadingSpinner(),
-                ],
-              ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              l10n.appTitle,
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            SizedBox(height: tokens.padL.top),
+            const AppLoadingSpinner(),
+          ],
+        ),
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:scripe_coach/core/auth/safe_bloc.dart';
 import 'package:scripe_coach/core/auth/token_vault.dart';
 import 'package:scripe_coach/core/db/purge_service.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
+import 'package:scripe_coach/core/sync/offline_lease.dart';
 import 'package:scripe_coach/features/auth/data/auth_api.dart';
 import 'package:scripe_coach/features/auth/data/models/login_request.dart';
 import 'package:scripe_coach/features/auth/data/models/login_response.dart';
@@ -39,6 +40,7 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     required this._authApi,
     required this._tokenVault,
     required this._purgeService,
+    required this._offlineLease,
   }) : super(const AuthUnknown()) {
     on<AppStarted>(_onAppStarted);
     on<LoginSubmitted>(_onLoginSubmitted, transformer: droppable());
@@ -52,10 +54,66 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
   final AuthApi _authApi;
   final TokenVault _tokenVault;
   final PurgeService _purgeService;
+  final OfflineLease _offlineLease;
 
+  /// Restores whatever session is already on disk -- and, **as part of the
+  /// same handler, before ever emitting [Authenticated]**, checks whether
+  /// the offline lease has expired (design spec §8/§9.4: "offline lease
+  /// expires while offline -> reads refused, shred, re-bootstrap on
+  /// reconnect").
+  ///
+  /// ## Why the lease check lives here and not in the splash screen
+  ///
+  /// An earlier version of this had `SplashView` perform the lease check
+  /// itself, independently of this handler, after this handler had already
+  /// emitted [Authenticated]. That created a real race: `bootstrap()`
+  /// raises the *first* `AppStarted` before `runApp` is even called, giving
+  /// this handler a substantial head start; the router's `authRedirect`
+  /// (Task 19) evacuates `/splash` the *instant* `AuthState` resolves to
+  /// [Authenticated] -- which it does correctly and immediately, that is
+  /// its whole job. Given the head start, the router very likely unmounts
+  /// `SplashView` before its independent, comparable-latency lease check
+  /// finishes. A `PurgeService.purge()` call the screen fires is not itself
+  /// racy (it doesn't need `mounted`), but the *correction* -- resettling
+  /// `AuthState` back to [Unauthenticated] afterward -- was gated on
+  /// `mounted` and got silently skipped once the widget was already gone.
+  /// Net effect: local data genuinely crypto-shredded, but `AuthState`
+  /// stuck on [Authenticated] with nothing to correct it -- the exact
+  /// failure mode [OfflineLease]'s own doc comment calls the lease the
+  /// "actual security boundary" against.
+  ///
+  /// Folding the check into this single async handler removes the race
+  /// structurally rather than trying to win it: [Authenticated] is never
+  /// emitted for a session whose lease has already expired, because the
+  /// lease is checked (and, if needed, purged) *before* the only `emit`
+  /// call that could produce [Authenticated] is reached. There is no
+  /// widget-lifecycle dimension left to race against.
   Future<void> _onAppStarted(AppStarted event, Emitter<AuthState> emit) async {
     final session = await _tokenVault.readSession();
-    emit(session != null ? const Authenticated() : const Unauthenticated());
+    if (session == null) {
+      emit(const Unauthenticated());
+      return;
+    }
+
+    final leaseStatus = await _offlineLease.check(DateTime.now());
+    if (leaseStatus == LeaseStatus.expired) {
+      // Deliberately not wrapped in a try/catch: `PurgeService.purge`'s own
+      // doc comment guarantees the security-critical step (destroying the
+      // encryption key) completes before any of the best-effort cleanup
+      // steps that could throw, so there is nothing safe to paper over
+      // here. If this throws, it is a genuine failure worth surfacing
+      // through the same path every other uncaught handler exception
+      // already takes (`Bloc.onError` -> `AppBlocObserver`, wired in
+      // bootstrap()) -- and critically, no `emit` has happened yet, so the
+      // state simply stays wherever it was (`AuthUnknown` on a cold start)
+      // rather than ever showing `Authenticated` over data whose lease has
+      // expired.
+      await _purgeService.purge();
+      emit(const Unauthenticated());
+      return;
+    }
+
+    emit(const Authenticated());
   }
 
   Future<void> _onLoginSubmitted(

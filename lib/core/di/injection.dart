@@ -236,6 +236,11 @@ Future<void> configureDependencies(
         authApi: getIt<AuthApi>(),
         tokenVault: getIt<TokenVault>(),
         purgeService: getIt<PurgeService>(),
+        // Task 21's fix round: the offline-lease-expiry check moved into
+        // AuthBloc._onAppStarted itself (was previously a separate,
+        // independently-raceable check in SplashView) -- see that
+        // handler's doc comment for why.
+        offlineLease: getIt<OfflineLease>(),
       ),
       dispose: (bloc) => bloc.close(),
     );
@@ -300,11 +305,7 @@ Future<void> configureDependencies(
   // `/login`. The narrow lock never overrides the auth authority.
   getIt
     ..registerLazySingleton<GoRouter>(
-      () => appRouter(
-        getIt<AuthBloc>(),
-        offlineLease: getIt<OfflineLease>(),
-        purgeService: getIt<PurgeService>(),
-      ),
+      () => appRouter(getIt<AuthBloc>()),
       dispose: (router) => router.dispose(),
     )
     ..registerLazySingleton<InactivityService>(

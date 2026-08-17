@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
-import 'package:scripe_coach/core/db/purge_service.dart';
 import 'package:scripe_coach/core/router/auth_redirect.dart';
-import 'package:scripe_coach/core/sync/offline_lease.dart';
 import 'package:scripe_coach/features/auth/presentation/views/locked_view.dart';
 import 'package:scripe_coach/features/auth/presentation/views/login_view.dart';
 import 'package:scripe_coach/features/auth/presentation/views/splash_view.dart';
@@ -31,16 +29,14 @@ import 'package:scripe_coach/features/auth/presentation/views/two_factor_view.da
 /// independent questions, exactly as `AuthBloc`'s and `InactivityService`'s
 /// own doc comments both call for.
 ///
-/// [offlineLease] and [purgeService] are threaded through only as far as
-/// [SplashView], which is the one screen that needs them (Task 21's
-/// offline-lease-expiry-on-launch check) -- everything else reaches its
-/// dependencies via `context.read<AuthBloc>()` from the `BlocProvider` the
-/// composition root places above this router's output.
-GoRouter appRouter(
-  AuthBloc authBloc, {
-  required OfflineLease offlineLease,
-  required PurgeService purgeService,
-}) {
+/// Every screen reaches its dependencies via `context.read<AuthBloc>()`
+/// from the `BlocProvider` the composition root places above this router's
+/// output -- including [SplashView], which no longer takes constructor
+/// dependencies of its own (Task 21's fix round moved its offline-lease
+/// check into `AuthBloc._onAppStarted` itself, closing a race between that
+/// check and this router's own, correctly-immediate `Authenticated` ->
+/// `/home` redirect -- see that handler's doc comment for the full story).
+GoRouter appRouter(AuthBloc authBloc) {
   return GoRouter(
     initialLocation: splashPath,
     refreshListenable: _GoRouterRefreshStream(authBloc.stream),
@@ -49,8 +45,7 @@ GoRouter appRouter(
     routes: [
       GoRoute(
         path: splashPath,
-        builder: (context, state) =>
-            SplashView(offlineLease: offlineLease, purgeService: purgeService),
+        builder: (context, state) => const SplashView(),
       ),
       GoRoute(path: loginPath, builder: (context, state) => const LoginView()),
       GoRoute(
