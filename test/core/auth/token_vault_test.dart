@@ -150,6 +150,51 @@ void main() {
     });
   });
 
+  group('isEmpty', () {
+    test('true when every scoped key reads back null', () async {
+      when(() => storage.read(key: any(named: 'key')))
+          .thenAnswer((_) async => null);
+
+      expect(await vault.isEmpty(), isTrue);
+    });
+
+    test('false when any scoped key still has a value (db_key)', () async {
+      when(() => storage.read(key: 'access_token'))
+          .thenAnswer((_) async => null);
+      when(() => storage.read(key: 'refresh_token'))
+          .thenAnswer((_) async => null);
+      when(() => storage.read(key: 'access_expires_at'))
+          .thenAnswer((_) async => null);
+      when(() => storage.read(key: 'db_key'))
+          .thenAnswer((_) async => 'still-here');
+      when(() => storage.read(key: 'device_id')).thenAnswer((_) async => null);
+
+      expect(await vault.isEmpty(), isFalse);
+    });
+
+    test('false (not thrown) when storage cannot be read at all -- emptiness '
+        'is not confirmed, so it must not be reported as confirmed', () async {
+      when(() => storage.read(key: any(named: 'key')))
+          .thenThrow(PlatformException(code: 'x'));
+
+      expect(await vault.isEmpty(), isFalse);
+    });
+
+    test('never writes -- unlike obtainDbKey/obtainDeviceId', () async {
+      when(() => storage.read(key: any(named: 'key')))
+          .thenAnswer((_) async => null);
+
+      await vault.isEmpty();
+
+      verifyNever(
+        () => storage.write(
+          key: any(named: 'key'),
+          value: any(named: 'value'),
+        ),
+      );
+    });
+  });
+
   group('platform options', () {
     test('androidOptions pins resetOnError to false '
         '(native auto-delete-on-decrypt-failure would otherwise silently '

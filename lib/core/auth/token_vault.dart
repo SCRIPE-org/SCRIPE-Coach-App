@@ -253,6 +253,32 @@ class TokenVault {
     }
   });
 
+  /// Returns `true` only if every key this class ever writes -- including
+  /// [_keyDbKey] -- is absent from storage. Used by
+  /// `PurgeService.verifyShredded()` to confirm a crypto-shred genuinely
+  /// took effect, rather than just assuming [purgeAll] having returned
+  /// without throwing means it did.
+  ///
+  /// Deliberately does not reuse [obtainDbKey]/[obtainDeviceId] to check --
+  /// those *write* a fresh value when one is missing, which would silently
+  /// re-provision the very key a caller is trying to confirm is gone. This
+  /// is a pure read: it never writes.
+  ///
+  /// If storage can't be read at all right now (a [PlatformException]),
+  /// this returns `false` rather than propagating -- emptiness can't be
+  /// positively confirmed, so it must not be reported as confirmed either.
+  Future<bool> isEmpty() async {
+    try {
+      for (final key in _allKeys) {
+        final value = await _storage.read(key: key);
+        if (value != null) return false;
+      }
+      return true;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Runs [action], converting any [PlatformException] into a
   /// [StorageException] instead of swallowing it. Used by every method
   /// except [readSession], which has the opposite (never-throw) contract.
