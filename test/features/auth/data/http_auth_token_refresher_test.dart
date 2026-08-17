@@ -157,6 +157,36 @@ void main() {
     expect(thrown, isA<UnauthorizedException>());
     expect(adapter.requests, isEmpty);
   });
+
+  test('a 200 with a malformed body throws ServerException, not '
+      'UnauthorizedException -- a malformed body proves nothing about the '
+      'refresh token itself, so it must not trip RefreshInterceptor\'s hard '
+      'logout branch (which only fires on UnauthorizedException)', () async {
+    when(() => vault.readSession()).thenAnswer(
+      (_) async => SessionTokens(
+        accessToken: 'stale-access',
+        refreshToken: 'some-refresh',
+        accessExpiresAt: DateTime.utc(2026),
+      ),
+    );
+    final adapter = _FakeAdapter(
+      (_) async => (200, const <String, dynamic>{'accessToken': 'a'}),
+    );
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = adapter;
+    final refresher = HttpAuthTokenRefresher(dio: dio, vault: vault);
+
+    AppException? thrown;
+    try {
+      await refresher.refresh();
+    } on AppException catch (e) {
+      thrown = e;
+    } on TypeError catch (_) {
+      fail('a malformed body must not escape as a raw TypeError');
+    }
+
+    expect(thrown, isA<ServerException>());
+  });
 }
 
 class _ThrowingAdapter implements HttpClientAdapter {

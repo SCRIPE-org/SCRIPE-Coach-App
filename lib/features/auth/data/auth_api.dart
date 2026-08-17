@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/network/api_client.dart';
 import 'package:scripe_coach/core/network/error_mapper.dart';
 import 'package:scripe_coach/features/auth/data/models/login_request.dart';
@@ -106,14 +107,34 @@ class AuthApi {
   }
 
   Future<LoginResponse> _post(String path, Map<String, dynamic> data) async {
+    final Response<Map<String, dynamic>> response;
     try {
-      final response = await _apiClient.dio.post<Map<String, dynamic>>(
+      response = await _apiClient.dio.post<Map<String, dynamic>>(
         path,
         data: data,
       );
-      return LoginResponse.fromJson(response.data ?? const <String, dynamic>{});
     } on DioException catch (error) {
       throw ErrorMapper.map(error);
     }
+    return _parseLoginResponse(response.data);
+  }
+}
+
+/// Parses a `TokenResponse` body into a [LoginResponse], converting a
+/// missing/malformed body into a typed [ServerException] instead of letting
+/// a raw parse error (e.g. `DateTime.parse` throwing a [TypeError] on a
+/// missing `expiresAt`) escape uncaught. A 200 with a body the backend's own
+/// contract doesn't match is a server-side problem, not a transport one, so
+/// it never reaches the `on DioException` handling above -- it needs its
+/// own mapping to keep this class's "every method throws [AppException]"
+/// promise honest. Deliberately broad (`catch (error)`, not just
+/// `FormatException`/`TypeError`) since json_serializable's generated
+/// `fromJson` can throw either, depending on which field is missing or the
+/// wrong shape.
+LoginResponse _parseLoginResponse(Map<String, dynamic>? data) {
+  try {
+    return LoginResponse.fromJson(data ?? const <String, dynamic>{});
+  } catch (error) {
+    throw ServerException(debugMessage: 'Malformed auth response body: $error');
   }
 }

@@ -134,6 +134,29 @@ void main() {
         expect(response.accessToken, isEmpty);
       },
     );
+
+    test('a 200 with an empty body throws ServerException instead of an '
+        'untyped DateTime.parse crash (LoginResponse.accessExpiresAt is '
+        'required, and response.data ?? {} guarantees fromJson sees a body '
+        'with no expiresAt key at all here)', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (200, const <String, dynamic>{}),
+      );
+      final api = _buildApi(adapter);
+
+      AppException? thrown;
+      try {
+        await api.login(
+          const LoginRequest(username: 'coach1', password: 'secret'),
+        );
+      } on AppException catch (e) {
+        thrown = e;
+      } on TypeError catch (_) {
+        fail('a malformed body must not escape as a raw TypeError');
+      }
+
+      expect(thrown, isA<ServerException>());
+    });
   });
 
   group('AuthApi.submit2fa', () {
@@ -156,13 +179,20 @@ void main() {
       expect(response.accessToken, 'access-abc');
     });
 
+    // Real codes from Core.Application/Localization/ErrorCodes.cs (verified
+    // against VerifyUser2FACommandHandler.cs, which returns Error.Validation
+    // -- 422 -- for all three): TwoFactorInvalidCode = "2FA_INVALID_CODE"
+    // (line 193), TwoFactorCodeAlreadyUsed = "2FA_CODE_ALREADY_USED" (line
+    // 202), TwoFactorNotEnabled = "2FA_NOT_ENABLED" (line 187). Not
+    // "TWO_FACTOR_*" -- that was an invented prefix that never appears on
+    // the backend.
     test('an invalid code throws with the backend errorCode', () async {
       final adapter = _FakeAdapter(
         (_) async => (
           422,
           {
             'statusCode': 422,
-            'errorCode': 'TWO_FACTOR_INVALID_CODE',
+            'errorCode': '2FA_INVALID_CODE',
             'message': 'Invalid code',
           },
         ),
@@ -181,7 +211,88 @@ void main() {
       }
 
       expect(thrown, isA<ValidationException>());
-      expect(thrown!.code, 'TWO_FACTOR_INVALID_CODE');
+      expect(thrown!.code, '2FA_INVALID_CODE');
+    });
+
+    test('a replayed code throws 2FA_CODE_ALREADY_USED', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (
+          422,
+          {
+            'statusCode': 422,
+            'errorCode': '2FA_CODE_ALREADY_USED',
+            'message': 'Code already used',
+          },
+        ),
+      );
+      final api = _buildApi(adapter);
+
+      AppException? thrown;
+      try {
+        await api.submit2fa(
+          identifier: 'coach1',
+          password: 'secret',
+          code: '123456',
+        );
+      } on AppException catch (e) {
+        thrown = e;
+      }
+
+      expect(thrown, isA<ValidationException>());
+      expect(thrown!.code, '2FA_CODE_ALREADY_USED');
+    });
+
+    test(
+      '2FA_NOT_ENABLED throws when the account\'s 2FA was disabled between '
+      'the initial login and this call (VerifyUser2FACommandHandler.cs:64-71)',
+      () async {
+        final adapter = _FakeAdapter(
+          (_) async => (
+            422,
+            {
+              'statusCode': 422,
+              'errorCode': '2FA_NOT_ENABLED',
+              'message': '2FA is not enabled',
+            },
+          ),
+        );
+        final api = _buildApi(adapter);
+
+        AppException? thrown;
+        try {
+          await api.submit2fa(
+            identifier: 'coach1',
+            password: 'secret',
+            code: '123456',
+          );
+        } on AppException catch (e) {
+          thrown = e;
+        }
+
+        expect(thrown, isA<ValidationException>());
+        expect(thrown!.code, '2FA_NOT_ENABLED');
+      },
+    );
+
+    test('a 200 with a malformed body (missing expiresAt) throws '
+        'ServerException instead of an untyped parse crash', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (200, <String, dynamic>{'accessToken': 'a'}),
+      );
+      final api = _buildApi(adapter);
+
+      AppException? thrown;
+      try {
+        await api.submit2fa(
+          identifier: 'coach1',
+          password: 'secret',
+          code: '123456',
+        );
+      } on AppException catch (e) {
+        thrown = e;
+      }
+
+      expect(thrown, isA<ServerException>());
     });
   });
 

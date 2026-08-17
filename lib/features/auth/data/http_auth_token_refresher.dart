@@ -39,18 +39,11 @@ class HttpAuthTokenRefresher implements AuthTokenRefresher {
       );
     }
 
+    final Response<Map<String, dynamic>> response;
     try {
-      final response = await _dio.post<Map<String, dynamic>>(
+      response = await _dio.post<Map<String, dynamic>>(
         '/auth/user/refresh',
         data: {'refreshToken': session.refreshToken},
-      );
-      final body = LoginResponse.fromJson(
-        response.data ?? const <String, dynamic>{},
-      );
-      return SessionTokens(
-        accessToken: body.accessToken,
-        refreshToken: body.refreshToken,
-        accessExpiresAt: body.accessExpiresAt,
       );
     } on DioException catch (error) {
       // ErrorMapper turns a 401 into UnauthorizedException carrying the
@@ -61,5 +54,27 @@ class HttpAuthTokenRefresher implements AuthTokenRefresher {
       // the split AuthTokenRefresher's contract requires.
       throw ErrorMapper.map(error);
     }
+
+    final LoginResponse body;
+    try {
+      body = LoginResponse.fromJson(response.data ?? const <String, dynamic>{});
+    } catch (error) {
+      // A 200 with a missing/malformed body (e.g. no `expiresAt`) is a
+      // backend contract violation, not a transport failure -- `on
+      // DioException` above never fires for it. `RefreshInterceptor` only
+      // ever treats `UnauthorizedException` as a hard logout (everything
+      // else is transient-and-retryable-next-time), so this must not be an
+      // `UnauthorizedException` -- a malformed body proves nothing about
+      // the refresh token's validity.
+      throw ServerException(
+        debugMessage: 'Malformed refresh response body: $error',
+      );
+    }
+
+    return SessionTokens(
+      accessToken: body.accessToken,
+      refreshToken: body.refreshToken,
+      accessExpiresAt: body.accessExpiresAt,
+    );
   }
 }
