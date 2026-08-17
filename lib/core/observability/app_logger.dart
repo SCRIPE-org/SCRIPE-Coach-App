@@ -56,13 +56,36 @@ class AppLogger {
     caseSensitive: false,
   );
 
-  /// Redacts bearer tokens and password/refreshToken/accessToken JSON
-  /// field values from [input], replacing the secret portion with
-  /// `[REDACTED]`. Safe to call on any string, including ones with no
-  /// secrets in them -- it's then a no-op.
+  /// Matches a bare 256-bit lowercase-hex string -- the exact shape
+  /// `TokenVault.obtainDbKey()` produces and `DatabaseOpener.open`
+  /// validates against.
+  ///
+  /// Defense in depth only. The real fix for the database encryption key
+  /// is that neither of `DatabaseOpener`'s two failure paths puts the key
+  /// into an exception in the first place (see `DatabaseOpener.applyKey`) --
+  /// this cannot be the primary control, because it only covers what goes
+  /// through *this* logger, and the same exception also reaches
+  /// `CrashReporter.report`, which this class has no say over. It exists so
+  /// that a *future* log line that carelessly interpolates a raw key still
+  /// doesn't print one.
+  ///
+  /// `\b` on both sides is what keeps this narrow: between two hex
+  /// characters a word boundary never matches, so a longer hex blob (a
+  /// 128-character signature, say) is left alone entirely rather than
+  /// having its first 64 characters chopped out and replaced.
+  static final RegExp _hexKey = RegExp(r'\b[0-9a-f]{64}\b');
+
+  /// Redacts bearer tokens, password/refreshToken/accessToken JSON field
+  /// values, and bare 64-character hex keys from [input], replacing the
+  /// secret portion with `[REDACTED]`. Safe to call on any string,
+  /// including ones with no secrets in them -- it's then a no-op.
   static String redact(String input) {
     var out = input.replaceAllMapped(_bearerToken, (_) => 'Bearer [REDACTED]');
-    out = out.replaceAllMapped(_sensitiveJsonField, (m) => '"${m[1]}":"[REDACTED]"');
+    out = out.replaceAllMapped(
+      _sensitiveJsonField,
+      (m) => '"${m[1]}":"[REDACTED]"',
+    );
+    out = out.replaceAll(_hexKey, '[REDACTED]');
     return out;
   }
 

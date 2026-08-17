@@ -29,7 +29,8 @@ void main() {
   // whitespace around the colon -- a raw dio LogInterceptor dump won't
   // always be minified JSON.
   test('redacts regardless of field-name casing and colon spacing', () {
-    const line = '"PASSWORD"   :   "Sup3r Secret!" authorization: bearer abc-123_def';
+    const line =
+        '"PASSWORD"   :   "Sup3r Secret!" authorization: bearer abc-123_def';
     final out = AppLogger.redact(line);
     expect(out.contains('Sup3r Secret!'), isFalse);
     expect(out.contains('abc-123_def'), isFalse);
@@ -51,5 +52,33 @@ void main() {
   test('leaves compound field names like oldPassword untouched', () {
     const line = '"oldPassword":"secret"';
     expect(AppLogger.redact(line), line);
+  });
+
+  group('bare 64-char hex keys (the database encryption key shape)', () {
+    // Defense in depth only -- the primary control is that
+    // `DatabaseOpener` never puts the key into an exception in the first
+    // place (see `DatabaseOpener.applyKey`), because the same exception
+    // also reaches `CrashReporter.report`, which this class has no say
+    // over. This covers a future log line that carelessly interpolates one.
+    final dbKey = List.generate(64, (i) => '0123456789abcdef'[i % 16]).join();
+
+    test('redacts a 64-character lowercase hex string', () {
+      final out = AppLogger.redact('PRAGMA key = "x\'$dbKey\'";');
+      expect(out.contains(dbKey), isFalse);
+      expect(out, contains('[REDACTED]'));
+    });
+
+    test('leaves a longer hex blob completely alone', () {
+      // The `\b` anchors matter: without them the first 64 characters of a
+      // 128-character signature would be chopped out and replaced,
+      // corrupting a value that was never a key.
+      final long = dbKey * 2;
+      expect(AppLogger.redact('sig=$long'), 'sig=$long');
+    });
+
+    test('leaves a 63-character hex string alone', () {
+      final short = dbKey.substring(0, 63);
+      expect(AppLogger.redact('id=$short'), 'id=$short');
+    });
   });
 }

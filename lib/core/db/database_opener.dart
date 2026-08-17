@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:scripe_coach/core/db/app_database.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
 
@@ -164,23 +165,43 @@ class DatabaseOpener {
   /// producer today is trusted, but this is the encryption-key path for a
   /// youth-sports app's local data -- it fails loudly on a malformed key
   /// rather than relying on that always remaining true.
+  ///
+  /// ## Neither failure path is allowed to carry the key
+  ///
+  /// Both exceptions thrown from here are shaped so the key value cannot
+  /// reach a log line or a crash report. `bootstrap()`'s catch block hands
+  /// whatever escapes this method to `AppLogger.error` **and**
+  /// `CrashReporter.report`, and the crash reporter is not gated on
+  /// `kReleaseMode` -- so an exception whose `toString()` embeds the
+  /// database encryption key would ship it off-device the moment a real
+  /// reporting vendor is wired into that slot.
+  ///
+  ///  - the malformed-key [ArgumentError] carries a **message only, never
+  ///    the value**: `ArgumentError.value(dbKey, ...)`'s `toString()`
+  ///    renders the offending value verbatim, so the length is reported
+  ///    instead -- the only part of a malformed key that is diagnostically
+  ///    useful anyway;
+  ///  - a `PRAGMA key` that is *rejected* surfaces as a bare
+  ///    [StorageException] with code `CIPHER_KEY_REJECTED` and no message,
+  ///    because `package:sqlite3`'s own `SqliteException.toString()`
+  ///    appends `Causing statement: <sql>` -- and the causing statement
+  ///    here *is* the key. See [applyKey].
   static Future<AppDatabase> open({
     required String dbKey,
     required CipherProbe probe,
     required File file,
   }) async {
     if (!_hexKeyPattern.hasMatch(dbKey)) {
-      throw ArgumentError.value(
-        dbKey,
-        'dbKey',
-        'must be exactly 64 lowercase hex characters (the shape '
-            'TokenVault.obtainDbKey() produces)',
+      // Deliberately not ArgumentError.value: see the doc comment above.
+      throw ArgumentError(
+        'dbKey must be exactly 64 lowercase hex characters (the shape '
+        'TokenVault.obtainDbKey() produces); got ${dbKey.length}',
       );
     }
 
     final executor = NativeDatabase(
       file,
-      setup: (rawDb) => rawDb.execute("PRAGMA key = \"x'$dbKey'\";"),
+      setup: (rawDb) => applyKey(rawDb.execute, dbKey),
     );
     final database = AppDatabase(executor);
 
@@ -198,5 +219,48 @@ class DatabaseOpener {
     }
 
     return database;
+  }
+
+  /// Runs the raw `PRAGMA key` statement through [execute], converting any
+  /// failure into a bare `StorageException(code: 'CIPHER_KEY_REJECTED')`.
+  ///
+  /// ## Why the original exception is dropped rather than wrapped
+  ///
+  /// `package:sqlite3` builds its `SqliteException.toString()` from the
+  /// message, the explanation, the operation **and** the SQL that caused
+  /// it -- verified against the resolved `sqlite3` 3.5.1 source, whose
+  /// `toString()` appends a `Causing statement: <sql>` line whenever
+  /// `causingStatement` is set (it is, for anything thrown out of
+  /// `execute`). The causing statement on this one line *is* the database
+  /// encryption key, spelled out in full inside the blob literal.
+  ///
+  /// From there it travels: this runs inside `NativeDatabase`'s `setup`
+  /// callback, so it escapes through [open], out of
+  /// `configureDependencies`, and into `bootstrap()`'s catch block -- which
+  /// calls `AppLogger.error(error, stackTrace)` (redacts bearer tokens and
+  /// auth JSON fields, and no-ops in release) *and*
+  /// `CrashReporter.report(error, stackTrace)`, which is **not** gated on
+  /// `kReleaseMode`. `NoopCrashReporter` discards it today; the entire
+  /// point of that slot is that a real vendor gets wired in later, at which
+  /// moment a wrapped message would upload the key to a third party.
+  ///
+  /// So nothing from the original is carried across: not `e.toString()`,
+  /// not the error object as a `cause`, not a "reason" string. The code
+  /// alone is the diagnostic, and it is unambiguous -- there is exactly one
+  /// statement in this method. (`AppLogger.redact` also learned to strip
+  /// bare 64-char hex strings as defense in depth, but that is a second
+  /// line, not the fix: it only covers the debug-console path, never the
+  /// crash reporter.)
+  ///
+  /// Takes the `execute` function rather than the `CommonDatabase` so the
+  /// leak-proofing above is directly testable without standing up a real
+  /// encrypted connection.
+  @visibleForTesting
+  static void applyKey(void Function(String sql) execute, String dbKey) {
+    try {
+      execute('PRAGMA key = "x\'$dbKey\'";');
+    } catch (_) {
+      throw const StorageException(code: 'CIPHER_KEY_REJECTED');
+    }
   }
 }
