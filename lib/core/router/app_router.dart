@@ -3,7 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
+import 'package:scripe_coach/core/db/purge_service.dart';
 import 'package:scripe_coach/core/router/auth_redirect.dart';
+import 'package:scripe_coach/core/sync/offline_lease.dart';
+import 'package:scripe_coach/features/auth/presentation/views/locked_view.dart';
+import 'package:scripe_coach/features/auth/presentation/views/login_view.dart';
+import 'package:scripe_coach/features/auth/presentation/views/splash_view.dart';
+import 'package:scripe_coach/features/auth/presentation/views/two_factor_view.dart';
 
 /// Builds the app's [GoRouter].
 ///
@@ -18,16 +24,23 @@ import 'package:scripe_coach/core/router/auth_redirect.dart';
 /// every navigation and on every [authBloc] state change.
 ///
 /// `/locked` is intentionally outside of [authRedirect]'s mapping -- see
-/// that function's doc comment. Its own guard (driven by Task 17's
-/// `InactivityService`, which is a plain callback-based service with no
-/// `Listenable`/`Stream` of its own) is deliberately left for the
-/// composition root (Task 20) to wire, as a second, narrower redirect (or
-/// an app-level `Navigator` push) layered on top of this router rather
-/// than folded into [authRedirect] -- keeping "is this session valid"
-/// and "has this valid session gone idle" as two independent questions,
-/// exactly as `AuthBloc`'s and `InactivityService`'s own doc comments both
-/// call for.
-GoRouter appRouter(AuthBloc authBloc) {
+/// that function's doc comment. Its own guard is wired imperatively by the
+/// composition root instead (`InactivityService.onLock` calling
+/// `GoRouter.go(lockedPath)` directly, per Task 20) -- keeping "is this
+/// session valid" and "has this valid session gone idle" as two
+/// independent questions, exactly as `AuthBloc`'s and `InactivityService`'s
+/// own doc comments both call for.
+///
+/// [offlineLease] and [purgeService] are threaded through only as far as
+/// [SplashView], which is the one screen that needs them (Task 21's
+/// offline-lease-expiry-on-launch check) -- everything else reaches its
+/// dependencies via `context.read<AuthBloc>()` from the `BlocProvider` the
+/// composition root places above this router's output.
+GoRouter appRouter(
+  AuthBloc authBloc, {
+  required OfflineLease offlineLease,
+  required PurgeService purgeService,
+}) {
   return GoRouter(
     initialLocation: splashPath,
     refreshListenable: _GoRouterRefreshStream(authBloc.stream),
@@ -36,19 +49,17 @@ GoRouter appRouter(AuthBloc authBloc) {
     routes: [
       GoRoute(
         path: splashPath,
-        builder: (context, state) => const _PlaceholderScreen('Splash'),
+        builder: (context, state) =>
+            SplashView(offlineLease: offlineLease, purgeService: purgeService),
       ),
-      GoRoute(
-        path: loginPath,
-        builder: (context, state) => const _PlaceholderScreen('Login'),
-      ),
+      GoRoute(path: loginPath, builder: (context, state) => const LoginView()),
       GoRoute(
         path: login2faPath,
-        builder: (context, state) => const _PlaceholderScreen('Login 2FA'),
+        builder: (context, state) => const TwoFactorView(),
       ),
       GoRoute(
         path: lockedPath,
-        builder: (context, state) => const _PlaceholderScreen('Locked'),
+        builder: (context, state) => const LockedView(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => navigationShell,
@@ -76,10 +87,9 @@ GoRouter appRouter(AuthBloc authBloc) {
   );
 }
 
-/// Placeholder screen body -- every real screen (splash, login, 2FA,
-/// locked, home shell, settings) is Task 20/21/22's job, out of scope for
-/// this router-only task. Kept private: nothing outside this file should
-/// depend on it.
+/// Placeholder screen body -- the home shell and settings screen are Task
+/// 22's job (splash/login/2FA/locked are wired to their real screens as of
+/// Task 21). Kept private: nothing outside this file should depend on it.
 class _PlaceholderScreen extends StatelessWidget {
   const _PlaceholderScreen(this.label);
 

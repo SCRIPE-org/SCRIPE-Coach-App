@@ -110,11 +110,17 @@ abstract class AppLocalizations {
   /// **'Sign In'**
   String get loginTitle;
 
-  /// Label for the email input field on the login screen.
+  /// Label for the email input field on the login screen. Unused by the real login form (Task 21) -- the backend field is `username`, which accepts a username or email value; see loginUsernameLabel. Kept, not removed, since nothing else claims it and no task asked for its removal.
   ///
   /// In en, this message translates to:
   /// **'Email'**
   String get loginEmailLabel;
+
+  /// Label for the login form's identifier field. The backend field is literally `username`, but it accepts either a username or an email value, so the visible label says both.
+  ///
+  /// In en, this message translates to:
+  /// **'Username or Email'**
+  String get loginUsernameLabel;
 
   /// Label for the password input field on the login screen.
   ///
@@ -151,6 +157,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Please check your input and try again.'**
   String get errorValidation;
+
+  /// Generic fallback for a failure that doesn't have a more specific message (e.g. an unclassified exception type).
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Please try again.'**
+  String get errorUnknown;
+
+  /// Login failure -- backend errorCode AUTH_INVALID_CREDENTIALS (401).
+  ///
+  /// In en, this message translates to:
+  /// **'Incorrect username or password.'**
+  String get errorAuthInvalidCredentials;
+
+  /// Login failure -- backend errorCode AUTH_ACCOUNT_LOCKED (401).
+  ///
+  /// In en, this message translates to:
+  /// **'This account has been locked. Contact your organization\'s administrator.'**
+  String get errorAuthAccountLocked;
+
+  /// Login failure -- backend errorCode AUTH_ACCOUNT_DEACTIVATED (401). Login-time only; a mid-session deactivation is a different flow (AuthBloc's AccountDeactivated event).
+  ///
+  /// In en, this message translates to:
+  /// **'This account has been deactivated. Contact your organization\'s administrator.'**
+  String get errorAuthAccountDeactivated;
+
+  /// 2FA failure -- backend errorCode 2FA_INVALID_CODE (422).
+  ///
+  /// In en, this message translates to:
+  /// **'That code isn\'t correct. Please try again.'**
+  String get errorTwoFactorInvalidCode;
+
+  /// 2FA failure -- backend errorCode 2FA_CODE_ALREADY_USED (422).
+  ///
+  /// In en, this message translates to:
+  /// **'That code has already been used. Enter a new code and try again.'**
+  String get errorTwoFactorCodeAlreadyUsed;
+
+  /// 2FA failure -- backend errorCode 2FA_NOT_ENABLED (422).
+  ///
+  /// In en, this message translates to:
+  /// **'Two-factor verification is no longer enabled for this account.'**
+  String get errorTwoFactorNotEnabled;
+
+  /// Heading on the 2FA code-entry screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Two-Factor Verification'**
+  String get twoFactorTitle;
+
+  /// Label for the 2FA code input field.
+  ///
+  /// In en, this message translates to:
+  /// **'Verification Code'**
+  String get twoFactorCodeLabel;
+
+  /// Label for the 2FA form's submit button.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify'**
+  String get twoFactorSubmit;
+
+  /// Heading on the local inactivity-lock screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked'**
+  String get lockedTitle;
+
+  /// Body message on the local inactivity-lock screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session is locked due to inactivity.'**
+  String get lockedMessage;
+
+  /// Label for the locked screen's re-authenticate action.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign In Again'**
+  String get lockedReauthButton;
 
   /// Persistent banner shown while the device has no connectivity.
   ///

@@ -19,6 +19,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginEmailLabel => 'Email';
 
   @override
+  String get loginUsernameLabel => 'Username or Email';
+
+  @override
   String get loginPasswordLabel => 'Password';
 
   @override
@@ -36,6 +39,50 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorValidation => 'Please check your input and try again.';
+
+  @override
+  String get errorUnknown => 'Something went wrong. Please try again.';
+
+  @override
+  String get errorAuthInvalidCredentials => 'Incorrect username or password.';
+
+  @override
+  String get errorAuthAccountLocked =>
+      'This account has been locked. Contact your organization\'s administrator.';
+
+  @override
+  String get errorAuthAccountDeactivated =>
+      'This account has been deactivated. Contact your organization\'s administrator.';
+
+  @override
+  String get errorTwoFactorInvalidCode =>
+      'That code isn\'t correct. Please try again.';
+
+  @override
+  String get errorTwoFactorCodeAlreadyUsed =>
+      'That code has already been used. Enter a new code and try again.';
+
+  @override
+  String get errorTwoFactorNotEnabled =>
+      'Two-factor verification is no longer enabled for this account.';
+
+  @override
+  String get twoFactorTitle => 'Two-Factor Verification';
+
+  @override
+  String get twoFactorCodeLabel => 'Verification Code';
+
+  @override
+  String get twoFactorSubmit => 'Verify';
+
+  @override
+  String get lockedTitle => 'Locked';
+
+  @override
+  String get lockedMessage => 'Your session is locked due to inactivity.';
+
+  @override
+  String get lockedReauthButton => 'Sign In Again';
 
   @override
   String get offlineBanner =>

@@ -19,6 +19,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get loginEmailLabel => 'البريد الإلكتروني';
 
   @override
+  String get loginUsernameLabel => 'اسم المستخدم أو البريد الإلكتروني';
+
+  @override
   String get loginPasswordLabel => 'كلمة المرور';
 
   @override
@@ -36,6 +39,51 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get errorValidation =>
       'يرجى التحقق من البيانات المدخلة والمحاولة مرة أخرى.';
+
+  @override
+  String get errorUnknown => 'حدث خطأ ما. يرجى المحاولة مرة أخرى.';
+
+  @override
+  String get errorAuthInvalidCredentials =>
+      'اسم المستخدم أو كلمة المرور غير صحيحة.';
+
+  @override
+  String get errorAuthAccountLocked =>
+      'تم قفل هذا الحساب. يرجى التواصل مع مسؤول مؤسستك.';
+
+  @override
+  String get errorAuthAccountDeactivated =>
+      'تم إلغاء تفعيل هذا الحساب. يرجى التواصل مع مسؤول مؤسستك.';
+
+  @override
+  String get errorTwoFactorInvalidCode =>
+      'هذا الرمز غير صحيح. يرجى المحاولة مرة أخرى.';
+
+  @override
+  String get errorTwoFactorCodeAlreadyUsed =>
+      'تم استخدام هذا الرمز من قبل. يرجى إدخال رمز جديد والمحاولة مرة أخرى.';
+
+  @override
+  String get errorTwoFactorNotEnabled =>
+      'التحقق بخطوتين غير مفعّل حاليًا لهذا الحساب.';
+
+  @override
+  String get twoFactorTitle => 'التحقق بخطوتين';
+
+  @override
+  String get twoFactorCodeLabel => 'رمز التحقق';
+
+  @override
+  String get twoFactorSubmit => 'تحقق';
+
+  @override
+  String get lockedTitle => 'مقفل';
+
+  @override
+  String get lockedMessage => 'تم قفل جلستك بسبب عدم النشاط.';
+
+  @override
+  String get lockedReauthButton => 'تسجيل الدخول مرة أخرى';
 
   @override
   String get offlineBanner =>

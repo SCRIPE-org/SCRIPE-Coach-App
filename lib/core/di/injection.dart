@@ -128,10 +128,7 @@ Future<void> configureDependencies(
   );
 
   getIt
-    ..registerSingleton<AppDatabase>(
-      database,
-      dispose: (db) => db.close(),
-    )
+    ..registerSingleton<AppDatabase>(database, dispose: (db) => db.close())
     ..registerLazySingleton<PurgeService>(
       () => PurgeService(
         vault: getIt<TokenVault>(),
@@ -303,7 +300,11 @@ Future<void> configureDependencies(
   // `/login`. The narrow lock never overrides the auth authority.
   getIt
     ..registerLazySingleton<GoRouter>(
-      () => appRouter(getIt<AuthBloc>()),
+      () => appRouter(
+        getIt<AuthBloc>(),
+        offlineLease: getIt<OfflineLease>(),
+        purgeService: getIt<PurgeService>(),
+      ),
       dispose: (router) => router.dispose(),
     )
     ..registerLazySingleton<InactivityService>(

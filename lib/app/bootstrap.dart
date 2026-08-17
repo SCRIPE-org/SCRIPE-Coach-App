@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:scripe_coach/app/app_bloc_observer.dart';
+import 'package:scripe_coach/app/bootstrap_error_view.dart';
 import 'package:scripe_coach/core/config/app_config.dart';
 import 'package:scripe_coach/core/di/injection.dart';
 import 'package:scripe_coach/core/observability/app_logger.dart';
@@ -29,6 +30,18 @@ import 'package:scripe_coach/core/observability/crash_reporter.dart';
 /// has to exist before they can be written. Everything that can plausibly
 /// fail -- orientation, DI, the first frame -- happens after both handlers
 /// are live, which is the property that ordering exists to buy.
+///
+/// ## If step 6 (DI) itself fails
+///
+/// Most plausibly `DatabaseOpener`'s `CIPHER_MISSING` hard stop (Task 8) --
+/// a deliberate refusal to run without encryption at rest. That failure
+/// happens *before* `runApp` is ever called, i.e. before any widget --
+/// including `SplashView` -- exists to catch it; "have the splash screen
+/// show an error state" (Task 20's forward note) is not reachable from
+/// inside the widget tree for a failure at this point, so the catch and the
+/// fallback UI both have to live here instead. `configureDependencies`'
+/// failure is still logged and reported exactly as before; the only change
+/// is what happens after -- see the `catch` block below.
 Future<void> bootstrap(AppConfig config) async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -66,14 +79,20 @@ Future<void> bootstrap(AppConfig config) async {
   try {
     await configureDependencies(config, crashReporter: crashReporter);
   } catch (error, stackTrace) {
-    // Most likely cause is `DatabaseOpener`'s `CIPHER_MISSING` hard stop --
-    // a deliberate refusal to run without encryption at rest, not a bug to
-    // paper over. Reported explicitly (the handlers above do not see a
-    // failure on this awaited path) and rethrown: there is no safe degraded
-    // mode to fall back to.
+    // A deliberate hard stop (see the class doc comment above), not a bug
+    // to paper over -- reported explicitly, since the handlers installed
+    // above do not see a failure on this awaited path. What changed from
+    // an earlier version of this function: this used to `rethrow`, which
+    // left nothing on screen (`runApp` is never reached, so there is no
+    // widget tree at all) -- a crash to a blank screen. There is still no
+    // safe degraded mode to fall back to and nothing past this point may
+    // run, but the person holding the device is owed a legible screen
+    // instead of nothing, so a self-contained, DI-free fallback is run in
+    // its place.
     logger.error(error, stackTrace);
     await crashReporter.report(error, stackTrace);
-    rethrow;
+    runApp(const BootstrapErrorView());
+    return;
   }
 
   runApp(buildApp());
