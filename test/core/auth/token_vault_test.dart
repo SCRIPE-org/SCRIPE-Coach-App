@@ -149,4 +149,29 @@ void main() {
       }
     });
   });
+
+  group('platform options', () {
+    test('androidOptions pins resetOnError to false '
+        '(native auto-delete-on-decrypt-failure would otherwise silently '
+        'defeat obtainDbKey/obtainDeviceId\'s never-regenerate doctrine)', () {
+      // This isn't a mocktail interaction test: TokenVault deliberately
+      // never passes aOptions/iOptions per call (see createStorage()'s
+      // doc comment for why), so there is no storage.read/write/delete
+      // invocation to intercept these options on. Instead this asserts
+      // directly on the real AndroidOptions value object TokenVault
+      // constructs -- toMap() is the only public window into its
+      // otherwise-private fields, and is exactly what the native
+      // platform channel serializes and reads resetOnError from.
+      final map = TokenVault.androidOptions.toMap();
+      expect(
+        map['resetOnError'],
+        'false',
+        reason:
+            'resetOnError: true (the package default) makes the native '
+            'Android layer silently delete a corrupted key and return '
+            'null instead of throwing PlatformException on decrypt '
+            'failure -- see the doc comment on androidOptions.',
+      );
+    });
+  });
 }

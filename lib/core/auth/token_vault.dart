@@ -81,7 +81,31 @@ class TokenVault {
   /// `encryptedSharedPreferences` boolean was *removed* in v11 (upstream
   /// deprecated the Jetpack Security backend it configured) -- there is no
   /// flag left to set. `AndroidOptions()` defaults are the encrypted path.
-  static const AndroidOptions androidOptions = AndroidOptions();
+  ///
+  /// `resetOnError` is explicitly pinned to `false`, overriding the
+  /// package's own default of `true`. Read the native Android
+  /// implementation directly (`FlutterSecureStorage.java`'s
+  /// `handleStorageError`): with `resetOnError: true`, a single-key decrypt
+  /// failure is handled *inside the native layer* -- it deletes the
+  /// corrupted key and returns `null` to Dart, without ever throwing a
+  /// `PlatformException`. That silently defeats this class's own
+  /// `obtainDbKey`/`obtainDeviceId` doctrine ("a read failure must not be
+  /// treated as 'no existing value, mint a new one'"): Dart would see a
+  /// clean `null` and conclude "first call," silently generating a new key
+  /// over one that native code had *just* deleted out from under it --
+  /// permanently orphaning the drift database (or churning the device id)
+  /// on exactly the Keystore-invalidation-after-OS-upgrade scenario this
+  /// class's doc comment names as the reason the doctrine exists.
+  /// `resetOnError: false` makes a genuine decrypt failure propagate as a
+  /// `PlatformException` all the way to Dart, where `_guarded` converts it
+  /// to a `StorageException` instead of it disappearing at the native
+  /// layer. (Harmless for `readSession`'s session-token keys either way --
+  /// native auto-delete-and-null and this class's own
+  /// catch-`PlatformException`-then-clear-and-null produce the same
+  /// "logged out" outcome there.)
+  static const AndroidOptions androidOptions = AndroidOptions(
+    resetOnError: false,
+  );
 
   /// iOS options: `first_unlock_this_device` -- readable as soon as the
   /// device has been unlocked once after boot, and *stays* readable while
