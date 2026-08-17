@@ -1,4 +1,4 @@
-package com.scripe.scripe_coach
+package com.scripe.coach
 
 import io.flutter.embedding.android.FlutterActivity
 
