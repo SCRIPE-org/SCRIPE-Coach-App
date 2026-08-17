@@ -1,0 +1,131 @@
+import 'package:dio/dio.dart';
+import 'package:scripe_coach/core/errors/app_exception.dart';
+
+/// Translates dio-level failures into the app's [AppException] taxonomy, so
+/// nothing above the network layer (repositories, blocs, UI) ever has to
+/// know dio exists.
+///
+/// Accepts either a [DioException] (the normal case -- every failed dio
+/// request throws one) or a raw [Response] (for call sites that inspect a
+/// response's status code directly instead of relying on dio to throw).
+///
+/// ## Status-code table
+///
+/// This is the SCRIPE backend's actual contract (verified against the
+/// .NET Identity backend's source, not assumed from a generic REST
+/// convention):
+///
+/// - connection errors (including socket failures -- dio surfaces both as
+///   [DioExceptionType.connectionError]) -> [NetworkException]
+/// - connect/send/receive/transform timeouts -> [TimeoutException]
+/// - 401 -> [UnauthorizedException] (`code` from the response body's
+///   `code` field, e.g. `SESSION_EXPIRED`)
+/// - 403 -> [ForbiddenException]
+/// - **422 -> [ValidationException]** with `fieldErrors` parsed from the
+///   body's `errors` map -- **not 400**. This backend returns validation
+///   failures as 422, so a naive "400 = validation" mapping would silently
+///   misclassify every validation error on this API as [UnknownException].
+/// - 409 -> [ConflictException]
+/// - 5xx -> [ServerException]
+/// - anything else (400, 404, 429, badCertificate, cancel, unknown dio
+///   failures, ...) -> [UnknownException]
+class ErrorMapper {
+  const ErrorMapper._();
+
+  /// Maps [errorOrResponse] -- a [DioException] or a [Response] -- to an
+  /// [AppException] per the table above.
+  static AppException map(Object errorOrResponse) {
+    if (errorOrResponse is DioException) {
+      return _mapDioException(errorOrResponse);
+    }
+    if (errorOrResponse is Response) {
+      return _mapResponse(
+        errorOrResponse.statusCode,
+        errorOrResponse.data,
+        null,
+      );
+    }
+    return UnknownException(debugMessage: errorOrResponse.toString());
+  }
+
+  static AppException _mapDioException(DioException error) {
+    switch (error.type) {
+      case DioExceptionType.connectionError:
+        return NetworkException(debugMessage: error.message);
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
+        return TimeoutException(debugMessage: error.message);
+      case DioExceptionType.badResponse:
+        final response = error.response;
+        if (response == null) {
+          // Shouldn't happen -- badResponse is only thrown once a response
+          // has actually arrived -- but fall back rather than crash the
+          // mapper if some future dio version proves that assumption wrong.
+          return UnknownException(debugMessage: error.message);
+        }
+        return _mapResponse(response.statusCode, response.data, error.message);
+      case DioExceptionType.badCertificate:
+      case DioExceptionType.cancel:
+      case DioExceptionType.unknown:
+        return UnknownException(debugMessage: error.message);
+    }
+  }
+
+  static AppException _mapResponse(
+    int? statusCode,
+    dynamic body,
+    String? debugMessage,
+  ) {
+    final code = _extractCode(body);
+    switch (statusCode) {
+      case 401:
+        return UnauthorizedException(code: code, debugMessage: debugMessage);
+      case 403:
+        return ForbiddenException(code: code, debugMessage: debugMessage);
+      case 409:
+        return ConflictException(code: code, debugMessage: debugMessage);
+      case 422:
+        return ValidationException(
+          fieldErrors: _extractFieldErrors(body),
+          code: code,
+          debugMessage: debugMessage,
+        );
+      default:
+        if (statusCode != null && statusCode >= 500 && statusCode < 600) {
+          return ServerException(code: code, debugMessage: debugMessage);
+        }
+        return UnknownException(code: code, debugMessage: debugMessage);
+    }
+  }
+
+  /// Pulls the backend's machine-readable `code` field (e.g.
+  /// `SESSION_EXPIRED`, `AUTH_ACCOUNT_DEACTIVATED`) out of a JSON error
+  /// body, if present.
+  static String? _extractCode(dynamic body) {
+    if (body is Map && body['code'] is String) {
+      return body['code'] as String;
+    }
+    return null;
+  }
+
+  /// Parses a 422 body shaped like `{"errors": {"email": ["required"]}}`
+  /// into [ValidationException.fieldErrors]. Anything that doesn't match
+  /// that shape degrades to an empty map rather than throwing -- a
+  /// malformed/unexpected error body must not itself crash error handling.
+  static Map<String, List<String>> _extractFieldErrors(dynamic body) {
+    if (body is! Map) return const {};
+    final errors = body['errors'];
+    if (errors is! Map) return const {};
+
+    final result = <String, List<String>>{};
+    for (final entry in errors.entries) {
+      final value = entry.value;
+      if (value is List) {
+        result[entry.key.toString()] = value.map((e) => e.toString()).toList();
+      }
+    }
+    return result;
+  }
+}
