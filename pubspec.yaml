@@ -99,6 +99,7 @@ flutter_launcher_icons:
   adaptive_icon_background: "#050506"
   adaptive_icon_foreground: "assets/branding/source/app_logo_1024.png"
   remove_alpha_ios: true
+  background_color_ios: "#050506"
 
 # The following section is specific to Flutter packages.
 flutter:
