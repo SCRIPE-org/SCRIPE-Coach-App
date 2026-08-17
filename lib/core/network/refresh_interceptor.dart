@@ -46,9 +46,9 @@ import 'package:scripe_coach/core/network/error_mapper.dart';
 /// 401 either joins the flight or reads a vault that already holds the new
 /// token. Clearing it between the network call and the write would reopen
 /// the race on the staleness guard's read. A failed flight likewise owns the
-/// hard logout it implies, so the session is cleared and
-/// `onSessionExpired` raised exactly once however many 401s were waiting on
-/// it.
+/// hard logout it implies, so the session is cleared and exactly one of
+/// `onSessionExpired` / `onAccountDeactivated` raised once, however many
+/// 401s were waiting on it.
 ///
 /// ## Wiring requirements
 ///
@@ -68,12 +68,14 @@ class RefreshInterceptor extends QueuedInterceptor {
     required this._refresher,
     required this._replayClient,
     required this._onSessionExpired,
+    required this._onAccountDeactivated,
   });
 
   /// Backend code (`ErrorCodes.AccountDeactivated`) for a user or tenant
   /// that has been switched off. It arrives as a 401, and no token swap can
-  /// fix it, so it is a terminal branch: the error surfaces typed and
-  /// `AuthBloc` runs the full local purge.
+  /// fix it, so it is a terminal branch: the error surfaces typed **and**
+  /// [_onAccountDeactivated] is raised so `AuthBloc` runs the full local
+  /// purge (design spec §7.1 / §9.4, edge case §20.7).
   static const String accountDeactivatedCode = 'AUTH_ACCOUNT_DEACTIVATED';
 
   final TokenVault _vault;
@@ -82,6 +84,43 @@ class RefreshInterceptor extends QueuedInterceptor {
 
   /// Fired once per hard logout, never once per queued request.
   final void Function() _onSessionExpired;
+
+  /// Fired when the backend reports this account is deactivated -- the
+  /// crypto-shred signal, not the ordinary-logout one.
+  ///
+  /// ## Why this is a second callback rather than a flag on the first
+  ///
+  /// `AUTH_ACCOUNT_DEACTIVATED` and an expired/revoked session are two
+  /// different local outcomes, not two labels for the same one:
+  /// `SessionExpired` drives an ordinary logout (tokens gone, local
+  /// database kept), while a deactivated account has to reach
+  /// `PurgeService.purge()` -- destroy the DB key, close and delete the
+  /// database, verify the reopen fails. Raising the generic signal for both
+  /// would race a plain logout against the purge and could leave youth
+  /// -sports data on a deactivated account's device, which is exactly what
+  /// §9.4 exists to prevent. Raising *neither* -- what this class did
+  /// before, on the theory that the typed error alone would drive the purge
+  /// -- left nothing in `lib/` dispatching `AccountDeactivated` at all, so
+  /// the purge branch was reachable only from tests.
+  ///
+  /// Fired from **both** places the code can arrive, because both are real:
+  ///
+  ///  - the original request's own 401 (the common path -- an access token
+  ///    that is still within its lifetime, used against an account the
+  ///    backend has since switched off), and
+  ///  - a refresh that comes back with the same code (the path taken when
+  ///    the access token had already expired too).
+  ///
+  /// It may therefore be raised more than once for a single deactivation --
+  /// once per request in a concurrent burst. That is handled on the
+  /// receiving side rather than latched here: `AuthBloc`'s
+  /// `AccountDeactivated` handler is `droppable()`, so a burst collapses
+  /// into one purge, and after the first one the vault is empty, so
+  /// `AuthInterceptor` stops stamping tokens and later 401s never reach
+  /// this branch at all. A latch here would instead have to guess when a
+  /// *new* session has started in the same process (after a re-login) to
+  /// know when to re-arm.
+  final void Function() _onAccountDeactivated;
 
   /// The single in-flight refresh, or `null` when none is running. See
   /// [_refreshOnce] for the assignment ordering this field depends on.
@@ -108,6 +147,13 @@ class RefreshInterceptor extends QueuedInterceptor {
 
     final incoming = ErrorMapper.map(err);
     if (incoming.code == accountDeactivatedCode) {
+      // Terminal: no token swap can fix a switched-off account, so this
+      // never reaches the refresh path below. The local session is cleared
+      // here rather than left to the purge alone, so a live refresh token
+      // does not survive on the device if the signal below is dropped (a
+      // closed bloc, a purge that throws part-way).
+      await _clearSessionQuietly();
+      _signalQuietly(_onAccountDeactivated);
       handler.reject(_rejection(err, incoming));
       return;
     }
@@ -215,11 +261,13 @@ class RefreshInterceptor extends QueuedInterceptor {
 
     // A deactivated account deliberately does not raise the generic expiry
     // signal: that one drives an ordinary logout, while this branch needs
-    // the stronger purge `AuthBloc` runs off the typed error the callers
-    // reject with. Raising both would race a plain logout against the purge
-    // and could leave local data behind on a deactivated account's device.
-    if (failure.code != accountDeactivatedCode) {
-      _signalExpiredQuietly();
+    // the stronger purge. Raising both would race a plain logout against
+    // the purge and could leave local data behind on a deactivated
+    // account's device -- so exactly one of the two fires, never both.
+    if (failure.code == accountDeactivatedCode) {
+      _signalQuietly(_onAccountDeactivated);
+    } else {
+      _signalQuietly(_onSessionExpired);
     }
   }
 
@@ -339,9 +387,9 @@ class RefreshInterceptor extends QueuedInterceptor {
     }
   }
 
-  void _signalExpiredQuietly() {
+  void _signalQuietly(void Function() signal) {
     try {
-      _onSessionExpired();
+      signal();
     } catch (_) {
       // A listener that throws (e.g. an already-closed bloc) must not
       // swallow the rejection the caller is waiting on.

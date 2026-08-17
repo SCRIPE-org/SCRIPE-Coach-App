@@ -35,6 +35,26 @@ import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 /// `droppable()`, a double-tap on the 2FA submit button would send the same
 /// code twice concurrently and could turn a *correct* code into a
 /// self-inflicted `2FA_CODE_ALREADY_USED` failure on the second flight.
+///
+/// ## Why `AppStarted` and `AccountDeactivated` are `droppable()` too
+///
+/// Both handlers can reach [PurgeService.purge] -- a destructive,
+/// non-atomic sequence (destroy the DB key, close the handle, delete the
+/// file and its `-wal`/`-shm` sidecars, delete the attachment cache). Two
+/// of those overlapping is not something the operation is written to
+/// survive, and both events genuinely arrive more than once:
+///
+///  - `AppStarted` is dispatched twice by design -- once by the composition
+///    root during `bootstrap()`, once again from `SplashView.initState` --
+///    and on an expired-lease cold start both would otherwise purge
+///    concurrently.
+///  - `AccountDeactivated` is raised by `RefreshInterceptor` per failing
+///    request, so a burst of concurrent 401s from a switched-off account
+///    produces a burst of identical events.
+///
+/// `droppable()` is the right transformer rather than `sequential()` in
+/// both cases: the second event carries no new information, so running it
+/// after the first is pure waste, not correctness.
 class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
   AuthBloc({
     required this._authApi,
@@ -42,13 +62,13 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     required this._purgeService,
     required this._offlineLease,
   }) : super(const AuthUnknown()) {
-    on<AppStarted>(_onAppStarted);
+    on<AppStarted>(_onAppStarted, transformer: droppable());
     on<LoginSubmitted>(_onLoginSubmitted, transformer: droppable());
     on<TwoFactorSubmitted>(_onTwoFactorSubmitted, transformer: droppable());
     on<SessionExpired>(_onSessionExpired);
     on<SessionRevoked>(_onSessionRevoked);
     on<LogoutRequested>(_onLogoutRequested);
-    on<AccountDeactivated>(_onAccountDeactivated);
+    on<AccountDeactivated>(_onAccountDeactivated, transformer: droppable());
   }
 
   final AuthApi _authApi;

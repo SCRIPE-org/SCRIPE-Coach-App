@@ -146,6 +146,43 @@ void main() {
         verify(() => purgeService.purge()).called(1);
       },
     );
+
+    blocTest<AuthBloc, AuthState>(
+      'the second AppStarted of a cold start is dropped -- an expired-lease '
+      'launch crypto-shreds exactly once, not once per dispatcher',
+      setUp: () {
+        // Reproduces the real cold start: `configureDependencies` raises
+        // AppStarted before `runApp`, then `SplashView.initState` raises it
+        // again the moment the screen mounts. With an expired lease both
+        // reach PurgeService.purge() -- a destructive, non-atomic sequence
+        // (destroy the key, close the handle, delete the file and its
+        // -wal/-shm sidecars) that is not written to survive two of itself
+        // overlapping.
+        when(() => tokenVault.readSession()).thenAnswer((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          return SessionTokens(
+            accessToken: 'a',
+            refreshToken: 'r',
+            accessExpiresAt: DateTime.utc(2027),
+          );
+        });
+        when(() => offlineLease.check(any()))
+            .thenAnswer((_) async => LeaseStatus.expired);
+        when(() => purgeService.purge()).thenAnswer((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return true;
+        });
+      },
+      build: buildBloc,
+      act: (bloc) => bloc
+        ..add(const AppStarted())
+        ..add(const AppStarted()),
+      wait: const Duration(milliseconds: 200),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => purgeService.purge()).called(1);
+      },
+    );
   });
 
   group('LoginSubmitted', () {
@@ -281,7 +318,15 @@ void main() {
           ..add(const LoginSubmitted(username: 'coach', password: 'pw'))
           ..add(const LoginSubmitted(username: 'coach', password: 'pw'));
       },
-      wait: const Duration(milliseconds: 30),
+      // The in-flight window above is 20ms; this waits 10x that rather
+      // than 1.5x. A 10ms margin is not a margin on a loaded CI runner --
+      // a scheduling hiccup between the two would make bloc_test stop
+      // collecting before the first flight resolved and fail on a missing
+      // Authenticated, with nothing about the code at fault. Widening the
+      // wait costs nothing (bloc_test returns as soon as the expectation
+      // is met) and changes nothing about what is being proven: the second
+      // event is dropped, so AuthApi is called exactly once.
+      wait: const Duration(milliseconds: 200),
       expect: () => const [Authenticating(), Authenticated()],
       verify: (_) {
         verify(() => authApi.login(any())).called(1);
@@ -442,7 +487,15 @@ void main() {
           ..add(const TwoFactorSubmitted(code: '123456'))
           ..add(const TwoFactorSubmitted(code: '123456'));
       },
-      wait: const Duration(milliseconds: 30),
+      // The in-flight window above is 20ms; this waits 10x that rather
+      // than 1.5x. A 10ms margin is not a margin on a loaded CI runner --
+      // a scheduling hiccup between the two would make bloc_test stop
+      // collecting before the first flight resolved and fail on a missing
+      // Authenticated, with nothing about the code at fault. Widening the
+      // wait costs nothing (bloc_test returns as soon as the expectation
+      // is met) and changes nothing about what is being proven: the second
+      // event is dropped, so AuthApi is called exactly once.
+      wait: const Duration(milliseconds: 200),
       expect: () => const [Authenticating(), Authenticated()],
       verify: (_) {
         verify(
@@ -487,6 +540,36 @@ void main() {
       build: buildBloc,
       seed: () => const Authenticated(),
       act: (bloc) => bloc.add(const AccountDeactivated()),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        verify(() => purgeService.purge()).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'a burst of AccountDeactivated events collapses into ONE purge '
+      '(droppable) -- RefreshInterceptor raises this per failing request, '
+      'so a burst of concurrent 401s from a switched-off account produces a '
+      'burst of identical events',
+      setUp: () {
+        when(() => purgeService.purge()).thenAnswer((_) async {
+          // A real purge is a multi-step filesystem + secure-storage
+          // sequence, not an instant one -- without a suspension point here
+          // the events would serialize themselves and the test would pass
+          // even with no transformer at all.
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return true;
+        });
+      },
+      build: buildBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) {
+        bloc
+          ..add(const AccountDeactivated())
+          ..add(const AccountDeactivated())
+          ..add(const AccountDeactivated());
+      },
+      wait: const Duration(milliseconds: 200),
       expect: () => const [Unauthenticated()],
       verify: (_) {
         verify(() => purgeService.purge()).called(1);

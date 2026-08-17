@@ -243,6 +243,13 @@ Future<void> configureDependencies(
         // already exhausted its refresh, by which point the whole graph is
         // long since built.
         onSessionExpired: () => getIt<AuthBloc>().add(const SessionExpired()),
+        // The §9.4 crypto-shred trigger, wired the same lazy way and for
+        // the same reason. Before this existed nothing in `lib/` ever
+        // dispatched `AccountDeactivated`, so `AuthBloc`'s purge handler --
+        // and with it edge case §20.7 ("AUTH_ACCOUNT_DEACTIVATED -> logout
+        // + full crypto-shred") -- was reachable only from tests.
+        onAccountDeactivated: () =>
+            getIt<AuthBloc>().add(const AccountDeactivated()),
       );
 
       // Chain order is load-bearing: Auth -> Refresh -> Retry -> logger.

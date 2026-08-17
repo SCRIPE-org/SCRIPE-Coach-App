@@ -5,14 +5,26 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:scripe_coach/core/auth/auth_bloc.dart';
+import 'package:scripe_coach/core/auth/auth_event.dart';
+import 'package:scripe_coach/core/auth/auth_state.dart';
 import 'package:scripe_coach/core/auth/auth_token_refresher.dart';
 import 'package:scripe_coach/core/auth/token_vault.dart';
+import 'package:scripe_coach/core/db/purge_service.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/network/auth_interceptor.dart';
 import 'package:scripe_coach/core/network/error_mapper.dart';
 import 'package:scripe_coach/core/network/refresh_interceptor.dart';
+import 'package:scripe_coach/core/sync/offline_lease.dart';
+import 'package:scripe_coach/features/auth/data/auth_api.dart';
 
 class MockTokenVault extends Mock implements TokenVault {}
+
+class _MockAuthApi extends Mock implements AuthApi {}
+
+class _MockPurgeService extends Mock implements PurgeService {}
+
+class _MockOfflineLease extends Mock implements OfflineLease {}
 
 /// Mutable session state behind [MockTokenVault], so a test can observe the
 /// vault genuinely changing under concurrent readers -- which is the whole
@@ -162,12 +174,14 @@ void main() {
   late MockTokenVault vault;
   late _VaultState state;
   late int expiredSignals;
+  late int deactivatedSignals;
 
   setUp(() {
     vault = MockTokenVault();
     state = _VaultState(_tokens('stale-access'));
     _stubVault(vault, state);
     expiredSignals = 0;
+    deactivatedSignals = 0;
   });
 
   /// Builds the full stack under test: a "main" dio carrying the interceptor
@@ -200,6 +214,7 @@ void main() {
       refresher: refresher,
       replayClient: replayClient,
       onSessionExpired: () => expiredSignals += 1,
+      onAccountDeactivated: () => deactivatedSignals += 1,
     );
     final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
       ..httpClientAdapter = mainAdapter
@@ -505,7 +520,7 @@ void main() {
     });
 
     test(
-      'a deactivated account rejects without the generic expiry signal',
+      'a deactivated account raises the purge signal, not the expiry one',
       () async {
         final refresher = _FakeRefresher(
           (_) async => throw const UnauthorizedException(
@@ -524,7 +539,19 @@ void main() {
         final mapped = ErrorMapper.map(results.single);
         expect(mapped, isA<UnauthorizedException>());
         expect(mapped.code, 'AUTH_ACCOUNT_DEACTIVATED');
-        expect(expiredSignals, 0, reason: 'AuthBloc drives the purge branch');
+        expect(
+          deactivatedSignals,
+          1,
+          reason: 'this is the branch that must reach PurgeService.purge()',
+        );
+        expect(
+          expiredSignals,
+          0,
+          reason:
+              'exactly one of the two signals fires -- raising the ordinary '
+              'expiry one as well would race a plain logout against the '
+              'purge',
+        );
         expect(state.clearCount, 1);
       },
     );
@@ -590,31 +617,41 @@ void main() {
       expect(ErrorMapper.map(results.single), isA<UnauthorizedException>());
     });
 
-    test(
-      'AUTH_ACCOUNT_DEACTIVATED on the original 401 skips refresh',
-      () async {
-        final refresher = _FakeRefresher((_) async => fail('no refresh'));
-        final stack = buildStack(
-          refresher: refresher,
-          mainHandler: (_) async => _jsonBody(401, <String, dynamic>{
-            'errorCode': 'AUTH_ACCOUNT_DEACTIVATED',
-          }),
-        );
+    test('AUTH_ACCOUNT_DEACTIVATED on the original 401 skips refresh, wipes '
+        'the session and still raises the purge signal', () async {
+      // The *common* deactivation path, and the one that used to raise
+      // nothing at all: an access token still inside its lifetime, used
+      // against an account the backend has since switched off. No refresh
+      // can help, but the local data still has to be crypto-shredded.
+      final refresher = _FakeRefresher((_) async => fail('no refresh'));
+      final stack = buildStack(
+        refresher: refresher,
+        mainHandler: (_) async => _jsonBody(401, <String, dynamic>{
+          'errorCode': 'AUTH_ACCOUNT_DEACTIVATED',
+        }),
+      );
 
-        final results = await settleAll(<Future<Object?>>[
-          stack.dio.get<dynamic>(
-            '/dead',
-            options: stampedOptions('stale-access'),
-          ),
-        ]);
+      final results = await settleAll(<Future<Object?>>[
+        stack.dio.get<dynamic>(
+          '/dead',
+          options: stampedOptions('stale-access'),
+        ),
+      ]);
 
-        expect(refresher.callCount, 0);
-        final mapped = ErrorMapper.map(results.single);
-        expect(mapped, isA<UnauthorizedException>());
-        expect(mapped.code, 'AUTH_ACCOUNT_DEACTIVATED');
-        expect(expiredSignals, 0);
-      },
-    );
+      expect(refresher.callCount, 0);
+      final mapped = ErrorMapper.map(results.single);
+      expect(mapped, isA<UnauthorizedException>());
+      expect(mapped.code, 'AUTH_ACCOUNT_DEACTIVATED');
+      expect(deactivatedSignals, 1);
+      expect(expiredSignals, 0);
+      expect(
+        state.clearCount,
+        1,
+        reason:
+            'a live refresh token must not survive on the device even if '
+            'the purge signal is dropped downstream',
+      );
+    });
   });
 
   group('replay', () {
@@ -664,6 +701,72 @@ void main() {
         isFalse,
         reason: 'a finalized FormData cannot be sent twice',
       );
+    });
+  });
+
+  group('AUTH_ACCOUNT_DEACTIVATED -> crypto-shred, end to end', () {
+    /// The whole chain in one test, against the **real** [AuthBloc] rather
+    /// than a counter: interceptor -> `onAccountDeactivated` ->
+    /// `AccountDeactivated` event -> `PurgeService.purge()`.
+    ///
+    /// It is worth one integration-shaped test because the chain was
+    /// previously broken precisely *between* two well-tested halves.
+    /// `RefreshInterceptor` had a unit test proving it stayed quiet on this
+    /// branch; `AuthBloc` had a unit test proving `AccountDeactivated`
+    /// purges. Nothing in `lib/` connected them, so design spec §20.7
+    /// ("`AUTH_ACCOUNT_DEACTIVATED` -> logout + full crypto-shred") was
+    /// satisfied only when a test dispatched the event by hand. Asserting
+    /// each half separately is exactly what missed it.
+    test('a deactivated-account refresh failure reaches PurgeService.purge() '
+        'through the same wiring injection.dart uses', () async {
+      final purgeService = _MockPurgeService();
+      when(() => purgeService.purge()).thenAnswer((_) async => true);
+
+      final authBloc = AuthBloc(
+        authApi: _MockAuthApi(),
+        tokenVault: vault,
+        purgeService: purgeService,
+        offlineLease: _MockOfflineLease(),
+      );
+      addTearDown(authBloc.close);
+
+      final replayClient = Dio(BaseOptions(baseUrl: 'https://api.test'))
+        ..httpClientAdapter = _FakeAdapter(
+          (_) async => _jsonBody(200, <String, dynamic>{'ok': true}),
+        );
+      final interceptor = RefreshInterceptor(
+        vault: vault,
+        refresher: _FakeRefresher(
+          (_) async => throw const UnauthorizedException(
+            code: 'AUTH_ACCOUNT_DEACTIVATED',
+          ),
+        ),
+        replayClient: replayClient,
+        // Copied from lib/core/di/injection.dart verbatim -- if that
+        // wiring is ever dropped again, this test is what notices.
+        onSessionExpired: () => authBloc.add(const SessionExpired()),
+        onAccountDeactivated: () => authBloc.add(const AccountDeactivated()),
+      );
+      final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+        ..httpClientAdapter = _FakeAdapter(
+          (_) async =>
+              _jsonBody(401, <String, dynamic>{'errorCode': 'SESSION_EXPIRED'}),
+        )
+        ..interceptors.add(interceptor);
+
+      // Subscribed before the trigger: the bloc is a broadcast stream, so
+      // a state emitted before anyone is listening is simply lost.
+      final settled = expectLater(
+        authBloc.stream,
+        emitsThrough(const Unauthenticated()),
+      );
+
+      await settleAll(<Future<Object?>>[
+        dio.get<dynamic>('/dead', options: stampedOptions('stale-access')),
+      ]);
+      await settled;
+
+      verify(() => purgeService.purge()).called(1);
     });
   });
 }
