@@ -4,17 +4,11 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 import 'package:scripe_coach/app/app_bloc_observer.dart';
-import 'package:scripe_coach/app/scripe_coach_app.dart';
-import 'package:scripe_coach/core/auth/auth_bloc.dart';
-import 'package:scripe_coach/core/auth/auth_event.dart';
 import 'package:scripe_coach/core/config/app_config.dart';
-import 'package:scripe_coach/core/device/inactivity_service.dart';
 import 'package:scripe_coach/core/di/injection.dart';
 import 'package:scripe_coach/core/observability/app_logger.dart';
 import 'package:scripe_coach/core/observability/crash_reporter.dart';
-import 'package:scripe_coach/core/sync/connectivity_bloc.dart';
 
 /// Brings the app up, in the one order the pieces actually depend on:
 ///
@@ -23,9 +17,12 @@ import 'package:scripe_coach/core/sync/connectivity_bloc.dart';
 /// 3. install the two global error handlers against it;
 /// 4. install the bloc observer;
 /// 5. lock orientation to portrait;
-/// 6. build the object graph;
-/// 7. raise `AppStarted`;
-/// 8. `runApp`.
+/// 6. build the object graph (which also raises `AppStarted`);
+/// 7. `runApp`.
+///
+/// Deliberately reads no `getIt` itself -- `configureDependencies` and
+/// `buildApp` are the seam, keeping the service locator confined to
+/// `lib/core/di/`.
 ///
 /// Steps 2 and 3 are swapped relative to the task brief's listing on
 /// purpose: the handlers report *through* the crash reporter, so the slot
@@ -79,22 +76,7 @@ Future<void> bootstrap(AppConfig config) async {
     rethrow;
   }
 
-  // App launch: resolve whatever session is already on disk, which is what
-  // moves the router off `/splash`. Raised here rather than from the splash
-  // screen so the shell is functional before Task 21 builds that screen;
-  // the handler is idempotent (a pure vault read), so Task 21 raising it
-  // again from the splash screen is harmless.
-  getIt<AuthBloc>().add(const AppStarted());
-
-  runApp(
-    ScripeCoachApp(
-      authBloc: getIt<AuthBloc>(),
-      connectivityBloc: getIt<ConnectivityBloc>(),
-      router: getIt<GoRouter>(),
-      locale: getIt<ValueNotifier<Locale>>(),
-      onUserActivity: getIt<InactivityService>().touch,
-    ),
-  );
+  runApp(buildApp());
 }
 
 /// Fire-and-forget crash report. A reporter that throws must not raise a

@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:scripe_coach/app/scripe_coach_app.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
 import 'package:scripe_coach/core/auth/auth_event.dart';
 import 'package:scripe_coach/core/auth/auth_state.dart';
@@ -356,7 +357,29 @@ Future<void> configureDependencies(
   // being public for. Unawaited deliberately: launch must not block on it,
   // and the method already contains its own catch-all.
   unawaited(getIt<OutboxWorker>().drain());
+
+  // App launch: resolve whatever session is already on disk, which is what
+  // moves the router off `/splash`. Raised here, alongside the other
+  // bring-the-graph-to-life steps, rather than from the splash screen so the
+  // shell is functional before Task 21 builds that screen. The handler is a
+  // pure vault read, so Task 21 raising it again from the splash screen is
+  // idempotent and harmless.
+  getIt<AuthBloc>().add(const AppStarted());
 }
+
+/// Builds the root widget from the registered graph.
+///
+/// Lives here rather than in `bootstrap.dart` so that `getIt` is read only
+/// inside `lib/core/di/` -- the letter of the project's Global Constraint,
+/// not just its spirit. `bootstrap()` calls this and never touches the
+/// service locator itself.
+ScripeCoachApp buildApp() => ScripeCoachApp(
+  authBloc: getIt<AuthBloc>(),
+  connectivityBloc: getIt<ConnectivityBloc>(),
+  router: getIt<GoRouter>(),
+  locale: getIt<ValueNotifier<Locale>>(),
+  onUserActivity: getIt<InactivityService>().touch,
+);
 
 /// Options for the two *bare* `Dio` clients. Mirrors `ApiClient`'s own
 /// timeouts so a refresh or replay is not held to a different budget than

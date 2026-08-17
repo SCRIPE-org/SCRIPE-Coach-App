@@ -4,17 +4,80 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
 import 'package:scripe_coach/core/l10n/arb/app_localizations.dart';
+import 'package:scripe_coach/core/router/auth_redirect.dart';
 import 'package:scripe_coach/core/sync/connectivity_bloc.dart';
 import 'package:scripe_coach/core/theme/app_theme.dart';
+
+/// Feeds pointer activity to the inactivity lock -- on every route except
+/// [lockedPath].
+///
+/// ## Why the lock screen has to be excluded *here*
+///
+/// `InactivityService.touch()` resets **both** thresholds: the 5-minute lock
+/// tier and the 15-minute forced-reauth tier. This listener sits above the
+/// router's output in `MaterialApp.builder`, so without the exclusion below
+/// a user tapping the lock screen would keep re-arming the escalation tier
+/// indefinitely and never be forced into a full re-authentication --
+/// defeating the entire second tier of design spec 9.2.
+///
+/// The exclusion cannot live in the lock screen itself. Flutter dispatches a
+/// pointer event to **every** entry in the `HitTestResult` path and offers no
+/// way to cancel that walk partway; a descendant's `AbsorbPointer` /
+/// `IgnorePointer` only suppresses hit-testing within its own subtree and
+/// cannot remove an ancestor `Listener` from the path. With
+/// [HitTestBehavior.translucent] -- which an app-wide activity listener
+/// needs, so it still sees pointers landing on empty space -- this listener
+/// adds itself to the path regardless of what is below it. So the check has
+/// to be made by the listener, which is what this widget does.
+///
+/// The route is read at pointer-down time rather than at build time, so it
+/// is always the current one even when a route change did not rebuild this
+/// widget.
+class ActivityDetector extends StatelessWidget {
+  const ActivityDetector({
+    required this.router,
+    required this.onActivity,
+    required this.child,
+    super.key,
+  });
+
+  /// Consulted (not listened to) for the current location.
+  final GoRouter router;
+
+  /// Invoked on pointer-down anywhere in [child], unless the current route
+  /// is [lockedPath].
+  final VoidCallback onActivity;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) {
+        if (_isOnLockScreen) return;
+        onActivity();
+      },
+      child: child,
+    );
+  }
+
+  /// `currentConfiguration.uri` is go_router's own notion of where the
+  /// router currently is (it is what `GoRouter` logs as the current
+  /// location), and it stays correct under `StatefulShellRoute` unlike
+  /// reading a single matched sub-route.
+  bool get _isOnLockScreen =>
+      router.routerDelegate.currentConfiguration.uri.path == lockedPath;
+}
 
 /// The app's root widget: themes, localization, router, the bloc providers
 /// every screen reads from, and the pointer hook that feeds the inactivity
 /// lock.
 ///
 /// Takes every dependency as a constructor parameter -- it never reaches
-/// into `getIt`. `bootstrap()` is the only caller and the only place the
-/// service locator is read, which is what keeps this widget directly
-/// testable with fakes.
+/// into the service locator. `buildApp()` in `core/di/injection.dart` is the
+/// only production caller and the only place those dependencies are
+/// resolved, which is what keeps this widget directly testable with fakes.
 class ScripeCoachApp extends StatelessWidget {
   const ScripeCoachApp({
     required this.authBloc,
@@ -44,9 +107,10 @@ class ScripeCoachApp extends StatelessWidget {
   /// when it lands.
   final ValueListenable<Locale> locale;
 
-  /// Called on every pointer-down anywhere in the app -- wired to
-  /// `InactivityService.touch` by the composition root, which is what resets
-  /// the idle clock behind the local lock screen.
+  /// Called on every pointer-down anywhere in the app **except** on
+  /// [lockedPath] -- wired to `InactivityService.touch` by the composition
+  /// root, which is what resets the idle clock behind the local lock screen.
+  /// See [ActivityDetector] for why the lock screen is excluded.
   final VoidCallback onUserActivity;
 
   @override
@@ -70,13 +134,9 @@ class ScripeCoachApp extends StatelessWidget {
           locale: currentLocale,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          // Wraps whatever the router built, so a tap anywhere in the app
-          // -- on any route -- counts as activity. `translucent` so the
-          // listener still sees pointers that land on empty space, and so it
-          // never consumes a gesture a real widget wanted.
-          builder: (context, child) => Listener(
-            behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => onUserActivity(),
+          builder: (context, child) => ActivityDetector(
+            router: router,
+            onActivity: onUserActivity,
             child: child ?? const SizedBox.shrink(),
           ),
         ),
