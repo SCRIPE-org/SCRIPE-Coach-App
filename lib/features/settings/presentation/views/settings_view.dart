@@ -18,7 +18,14 @@ import 'package:scripe_coach/features/settings/presentation/blocs/theme_bloc.dar
 import 'package:scripe_coach/features/settings/presentation/views/widgets/settings_view_body.dart';
 
 class SettingsView extends StatelessWidget {
-  const SettingsView({super.key});
+  const SettingsView({this.appVersion, super.key});
+
+  /// The app version string for the About row, resolved once by the
+  /// composition root (`package_info_plus`) and threaded down through
+  /// `appRouter`. `null` when that read failed, in which case the About row
+  /// simply renders without a subtitle. See [SettingsViewBody.appVersion]
+  /// for why this is injected rather than read here.
+  final String? appVersion;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +34,7 @@ class SettingsView extends StatelessWidget {
         builder: (context, themeState) => SettingsViewBody(
           locale: localeState.locale,
           themeMode: themeState.themeMode,
+          appVersion: appVersion,
         ),
       ),
     );

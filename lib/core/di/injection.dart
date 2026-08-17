@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:scripe_coach/app/scripe_coach_app.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
@@ -340,9 +341,24 @@ Future<void> configureDependencies(
   // every navigation including this one, so if the session died while the
   // device was idle, the `go('/locked')` is immediately re-redirected to
   // `/login`. The narrow lock never overrides the auth authority.
+  // The Settings screen's About row. Read once, here, instead of from
+  // `SettingsViewBody.build` -- a `FutureBuilder(future:
+  // PackageInfo.fromPlatform())` inside `build` re-invokes the platform
+  // channel on every rebuild, and that screen rebuilds on every locale and
+  // theme change. Deliberately non-fatal: a version string is cosmetic, and
+  // hard-stopping the whole app on `BootstrapErrorView` because
+  // `package_info_plus` failed would be wildly out of proportion. A null
+  // simply renders the About row without a subtitle.
+  String? appVersion;
+  try {
+    appVersion = (await PackageInfo.fromPlatform()).version;
+  } catch (error, stackTrace) {
+    logger.error(error, stackTrace);
+  }
+
   getIt
     ..registerLazySingleton<GoRouter>(
-      () => appRouter(getIt<AuthBloc>()),
+      () => appRouter(getIt<AuthBloc>(), appVersion: appVersion),
       dispose: (router) => router.dispose(),
     )
     ..registerLazySingleton<InactivityService>(

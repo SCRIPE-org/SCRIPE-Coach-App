@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
 import 'package:scripe_coach/core/auth/auth_event.dart';
 import 'package:scripe_coach/core/auth/auth_state.dart';
@@ -27,15 +26,11 @@ void main() {
   late MockLocaleBloc localeBloc;
   late MockThemeBloc themeBloc;
 
-  setUpAll(() {
-    PackageInfo.setMockInitialValues(
-      appName: 'SCRIPE Coach',
-      packageName: 'app.scripe.coach',
-      version: '1.0.0',
-      buildNumber: '1',
-      buildSignature: '',
-    );
-  });
+  // No `PackageInfo.setMockInitialValues` here any more: the About row's
+  // version is injected through `SettingsView`'s constructor (resolved once
+  // by the composition root) rather than read from the platform channel
+  // inside `build`, so this screen no longer touches `package_info_plus` at
+  // all.
 
   setUp(() {
     authBloc = MockAuthBloc();
@@ -47,6 +42,7 @@ void main() {
     WidgetTester tester, {
     required Locale locale,
     required ThemeMode themeMode,
+    String? appVersion = '1.0.0',
   }) async {
     whenListen(
       localeBloc,
@@ -74,7 +70,7 @@ void main() {
           child: Builder(
             builder: (context) {
               capturedContext = context;
-              return const SettingsView();
+              return SettingsView(appVersion: appVersion);
             },
           ),
         ),
@@ -156,7 +152,7 @@ void main() {
     verify(() => authBloc.add(const LogoutRequested())).called(1);
   });
 
-  testWidgets('shows the app version from PackageInfo in the about section', (
+  testWidgets('shows the injected app version in the about section', (
     tester,
   ) async {
     final l10n = await pumpSettingsView(
@@ -167,4 +163,22 @@ void main() {
 
     expect(find.text(l10n.settingsVersion('1.0.0')), findsOneWidget);
   });
+
+  testWidgets(
+    'renders the about row without a subtitle when the version is unknown',
+    (tester) async {
+      // The composition root swallows a failed `package_info_plus` read and
+      // passes null rather than hard-stopping the app over a cosmetic
+      // string -- this is what that degraded state looks like on screen.
+      final l10n = await pumpSettingsView(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.system,
+        appVersion: null,
+      );
+
+      expect(find.text(l10n.settingsAbout), findsOneWidget);
+      expect(find.text(l10n.settingsVersion('1.0.0')), findsNothing);
+    },
+  );
 }

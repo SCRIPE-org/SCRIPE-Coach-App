@@ -4,7 +4,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
 import 'package:scripe_coach/core/auth/auth_event.dart';
 import 'package:scripe_coach/core/l10n/arb/app_localizations.dart';
@@ -19,18 +18,35 @@ import 'package:scripe_coach/features/settings/presentation/blocs/theme_bloc.dar
 
 /// The settings screen: language, theme, logout, and app version.
 ///
-/// A pure function of [locale] and [themeMode] -- `SettingsView` (the file
-/// above this one) is the only thing that unwraps `LocaleBloc`/`ThemeBloc`
-/// state; this widget just renders it and dispatches events back.
+/// A pure function of [locale], [themeMode] and [appVersion] --
+/// `SettingsView` (the file above this one) is the only thing that unwraps
+/// `LocaleBloc`/`ThemeBloc` state; this widget just renders it and
+/// dispatches events back.
 class SettingsViewBody extends StatelessWidget {
   const SettingsViewBody({
     required this.locale,
     required this.themeMode,
+    required this.appVersion,
     super.key,
   });
 
   final Locale locale;
   final ThemeMode themeMode;
+
+  /// The `version` from `package_info_plus`, resolved **once** by the
+  /// composition root and handed down, or `null` if that read failed.
+  ///
+  /// This used to be a `FutureBuilder(future: PackageInfo.fromPlatform())`
+  /// built inline here, which was wrong twice over. Mechanically, a
+  /// `future:` expression evaluated inside `build` is a *new* future on
+  /// every rebuild, so the platform channel was re-invoked on every locale
+  /// change, every theme change, and every parent rebuild -- and this
+  /// screen rebuilds on exactly those. Architecturally, it was the only
+  /// place in the app where Presentation reached straight into
+  /// Infrastructure (design spec §4/§11: constructor injection everywhere
+  /// outside `core/di/`). Both go away by resolving it where every other
+  /// async startup read already happens.
+  final String? appVersion;
 
   @override
   Widget build(BuildContext context) {
@@ -103,17 +119,11 @@ class SettingsViewBody extends StatelessWidget {
           ),
           SizedBox(height: tokens.padL.top),
           AppCard(
-            child: FutureBuilder<PackageInfo>(
-              future: PackageInfo.fromPlatform(),
-              builder: (context, snapshot) {
-                final version = snapshot.data?.version;
-                return AppListTile(
-                  title: l10n.settingsAbout,
-                  subtitle: version == null
-                      ? null
-                      : l10n.settingsVersion(version),
-                );
-              },
+            child: AppListTile(
+              title: l10n.settingsAbout,
+              subtitle: appVersion == null
+                  ? null
+                  : l10n.settingsVersion(appVersion!),
             ),
           ),
         ],

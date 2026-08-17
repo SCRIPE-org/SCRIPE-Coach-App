@@ -39,7 +39,14 @@ import 'package:scripe_coach/features/settings/presentation/views/settings_view.
 /// check into `AuthBloc._onAppStarted` itself, closing a race between that
 /// check and this router's own, correctly-immediate `Authenticated` ->
 /// `/home` redirect -- see that handler's doc comment for the full story).
-GoRouter appRouter(AuthBloc authBloc) {
+///
+/// [appVersion] is the one screen dependency this function does have to
+/// carry: it is a `package_info_plus` read the composition root performs
+/// once at startup, and this router is the only thing that constructs
+/// [SettingsView]. Passing it through here is what keeps that screen on
+/// constructor injection instead of reaching into Infrastructure from its
+/// own `build` -- see `SettingsViewBody.appVersion`.
+GoRouter appRouter(AuthBloc authBloc, {String? appVersion}) {
   return GoRouter(
     initialLocation: splashPath,
     refreshListenable: _GoRouterRefreshStream(authBloc.stream),
@@ -75,7 +82,8 @@ GoRouter appRouter(AuthBloc authBloc) {
             routes: [
               GoRoute(
                 path: settingsPath,
-                builder: (context, state) => const SettingsView(),
+                builder: (context, state) =>
+                    SettingsView(appVersion: appVersion),
               ),
             ],
           ),
@@ -85,6 +93,14 @@ GoRouter appRouter(AuthBloc authBloc) {
   );
 }
 
+// REDESIGN-PENDING
+//
+// The marker is on this class rather than at the top of the file, because
+// this is the only UI-bearing part of it -- the routing logic above is not a
+// design-import target. The hardcoded Material `Icons.home`/`Icons.settings`
+// and the stock `NavigationBar` chrome below are placeholders on the same
+// footing as every other `// REDESIGN-PENDING` surface in the app.
+//
 /// The bottom-nav chrome shared by the Home and Settings branches -- Task
 /// 22's job (splash/login/2FA/locked are wired to their real screens as of
 /// Task 21). Kept private: nothing outside this file should depend on it.
