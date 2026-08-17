@@ -70,10 +70,24 @@ class RealCipherProbe implements CipherProbe {
     final rows = await database.customSelect('PRAGMA cipher_salt').get();
     if (rows.isEmpty) return false;
 
+    // Positional access is deliberate here, not a shortcut: verified
+    // directly (twice -- once against raw sqlite3, once through drift's
+    // own `customSelect`) that this pragma's result column is *not*
+    // stably named `cipher_salt` -- SQLite3MultipleCiphers names it
+    // dynamically as the salt value itself (e.g. a row shaped like
+    // `{0FE00E9C...: 0FE00E9C...}`), so there is no fixed key to look up
+    // by. A named lookup (e.g. `rows.first.data['cipher_salt']`) would
+    // return `null` unconditionally and silently report the cipher as
+    // always inactive.
     final value = rows.first.data.values.first;
     return value != null && value.toString().trim().isNotEmpty;
   }
 }
+
+/// The exact shape `TokenVault.obtainDbKey()` produces: 256 bits encoded as
+/// 64 lowercase hex characters. [DatabaseOpener.open] rejects anything
+/// else before it ever reaches the raw `PRAGMA key` statement.
+final RegExp _hexKeyPattern = RegExp(r'^[0-9a-f]{64}$');
 
 /// Opens (and cipher-verifies) SCRIPE Coach's local database.
 ///
@@ -139,11 +153,31 @@ class DatabaseOpener {
   /// this method's own `CIPHER_MISSING` check). Either way, the connection
   /// is always closed before the failure propagates -- see the `catch`
   /// below -- so a failed [open] never leaks an open file handle.
+  ///
+  /// Throws [ArgumentError] -- before touching the filesystem or SQLite at
+  /// all -- if [dbKey] is not exactly 64 lowercase hex characters (the
+  /// shape `TokenVault.obtainDbKey()` always produces). [dbKey] is
+  /// interpolated directly into the raw `PRAGMA key = "x'<dbKey>'"`
+  /// statement below (PRAGMA doesn't support bound parameters), so an
+  /// unvalidated value containing a `"` or `'` could break out of the
+  /// intended blob-literal and inject arbitrary SQL/PRAGMA text. The only
+  /// producer today is trusted, but this is the encryption-key path for a
+  /// youth-sports app's local data -- it fails loudly on a malformed key
+  /// rather than relying on that always remaining true.
   static Future<AppDatabase> open({
     required String dbKey,
     required CipherProbe probe,
     required File file,
   }) async {
+    if (!_hexKeyPattern.hasMatch(dbKey)) {
+      throw ArgumentError.value(
+        dbKey,
+        'dbKey',
+        'must be exactly 64 lowercase hex characters (the shape '
+            'TokenVault.obtainDbKey() produces)',
+      );
+    }
+
     final executor = NativeDatabase(
       file,
       setup: (rawDb) => rawDb.execute("PRAGMA key = \"x'$dbKey'\";"),

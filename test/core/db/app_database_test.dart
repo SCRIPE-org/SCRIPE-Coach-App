@@ -18,8 +18,23 @@ import 'package:scripe_coach/core/errors/app_exception.dart';
 /// (64 lowercase hex characters) -- used so `DatabaseOpener.open`'s
 /// `PRAGMA key = "x'...'"` statement is syntactically the real thing, not
 /// a stand-in string.
-const _testDbKey =
-    'a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff';
+///
+/// Built programmatically rather than as a hand-typed 64-character
+/// literal: an earlier version of this file hand-typed both this constant
+/// and the "wrong key" regression test's key, and BOTH were silently 62
+/// characters, not 64 -- an easy mistake to make and not notice by eye,
+/// caught only once `DatabaseOpener.open` grew real format validation.
+/// Building it from a repeating pattern makes its length obviously correct
+/// by construction instead of by counting.
+final _testDbKey = List.generate(
+  64,
+  (i) => '0123456789abcdef'[i % 16],
+).join();
+
+/// A different, also well-formed 64-hex-char key -- used by the "wrong
+/// key" regression test below. Same rationale as [_testDbKey] for why
+/// this is built rather than hand-typed.
+final _wrongDbKey = ''.padLeft(64, 'f');
 
 /// Test-only [CipherProbe] that reports whatever [active] says, without
 /// running any query against the database at all.
@@ -47,6 +62,12 @@ class FakeCipherProbe implements CipherProbe {
 }
 
 void main() {
+  // Guards _testDbKey itself against silently drifting off the 64-char
+  // shape DatabaseOpener.open now requires -- an earlier version of this
+  // constant was 62 characters (miscounted by hand) and nothing caught it
+  // until DatabaseOpener.open grew real format validation.
+  assert(RegExp(r'^[0-9a-f]{64}$').hasMatch(_testDbKey));
+
   group('OutboxEntries', () {
     late AppDatabase db;
 
@@ -142,7 +163,7 @@ void main() {
             ),
           );
 
-      expect(
+      await expectLater(
         db
             .into(db.outboxEntries)
             .insert(
@@ -195,7 +216,7 @@ void main() {
             ),
           );
 
-      expect(
+      await expectLater(
         db
             .into(db.syncStates)
             .insert(
@@ -227,6 +248,46 @@ void main() {
         await tempDir.delete(recursive: true);
       }
     });
+
+    group(
+      'rejects a malformed dbKey before it ever reaches the raw SQL '
+      'statement',
+      () {
+        // dbKey is interpolated directly into `PRAGMA key = "x'$dbKey'"`
+        // (PRAGMA has no bound-parameter support), so an unvalidated value
+        // containing a quote character could break out of the intended
+        // blob literal. Each case here must be rejected before
+        // DatabaseOpener.open ever touches the filesystem or SQLite --
+        // proven by the probe never being consulted.
+        final invalidKeys = <String, String>{
+          'too short (63 chars)': _testDbKey.substring(0, 63),
+          'too long (65 chars)': '${_testDbKey}0',
+          'uppercase hex': _testDbKey.toUpperCase(),
+          'contains a double quote': '${_testDbKey.substring(0, 63)}"',
+          "contains a single quote": '${_testDbKey.substring(0, 63)}\'',
+          'non-hex characters': 'z' * 64,
+        };
+
+        for (final entry in invalidKeys.entries) {
+          test(entry.key, () async {
+            final probe = FakeCipherProbe(active: true);
+
+            await expectLater(
+              DatabaseOpener.open(
+                dbKey: entry.value,
+                probe: probe,
+                file: File('${tempDir.path}/malformed_key.db'),
+              ),
+              throwsA(
+                isA<ArgumentError>().having((e) => e.name, 'name', 'dbKey'),
+              ),
+            );
+
+            expect(probe.checkedDatabases, isEmpty);
+          });
+        }
+      },
+    );
 
     test('sequences PRAGMA key before the cipher check, then returns the '
         'opened database when the probe reports the cipher is active', () async {
@@ -336,12 +397,9 @@ void main() {
         // even the most basic header-level read is unreadable, exactly
         // like the "file is not a database" symptom SQLCipher-family docs
         // describe for a wrong key.
-        const wrongKey =
-            'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
-
         await expectLater(
           DatabaseOpener.open(
-            dbKey: wrongKey,
+            dbKey: _wrongDbKey,
             probe: const RealCipherProbe(),
             file: file,
           ),
