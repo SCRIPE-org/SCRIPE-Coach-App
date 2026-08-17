@@ -334,6 +334,11 @@ Not included: firebase (nothing needs it yet; FCM later), sentry (org decision p
 | Inactivity/lease durations product sign-off (5 min / 15 min / 7 days defaults) | product |
 | NIST SP 800-88 citation refresh to Rev. 2 | docs hygiene |
 
+## 21.1 Forward notes from the final whole-branch review's fix wave (2026-08-17)
+
+- **iOS is now un-runnable without a flavor scheme, and this is a hard prerequisite, not a nice-to-have.** `AppConfig` (I2 fix) hard-stops on `BootstrapErrorView` when `appFlavor` is null, which it always is on iOS today since `ios/Runner.xcodeproj/xcshareddata/xcschemes/` has only the default `Runner` scheme — no dev/stg/prod. iOS has never been compiled on this machine anyway (see the existing "no iOS build gate" row above), but whoever picks up iOS flavor/scheme work must know the app cannot boot at all until those schemes exist, not just that flavors are "future work."
+- **The `AppDatabase` singleton has no re-open path after a purge.** `PurgeService.purge()` closes and deletes the database; `configureDependencies` registers `AppDatabase` once with no mechanism to reconstruct it if a coach logs back in after a mid-session `AccountDeactivated`/`SessionRevoked` purge. Pre-existing (the expired-lease cold-start path already reached this), but the AUTH_ACCOUNT_DEACTIVATED fix now makes it reachable mid-session, which is a much likelier real-world trigger. Must be closed before 2D's first real DB read — a coach re-authenticating post-purge should get a freshly opened database, not a dead handle.
+
 ## 22. Deviations record
 
 - **D5**: Blueprint §22 "Application: Use cases…" implemented as mutation-only use-case commands (ratified 2026-08-16).
