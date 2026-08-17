@@ -509,15 +509,19 @@ test('refresh failure clears session and signals expiry once', () async {
 
 ### Task 20: Composition root + bootstrap + app shell
 
+**Corrected 2026-08-17 — two pre-flight fixes:**
+1. **Ordering gap**: the original interface line said "locale from `LocaleBloc` (Task 22)" — but Task 22 (which builds `LocaleBloc`) comes AFTER this task in the sequence. `LocaleBloc` does not exist yet. Fixed below: `ScripeCoachApp` takes a `Locale` (or `ValueListenable<Locale>`) parameter with a fixed default (`Locale('en')`) for now, structured so Task 22 can pass `LocaleBloc`'s stream/value into that same parameter later without restructuring `ScripeCoachApp`. Task 22's own brief is amended to wire into this seam.
+2. **Build gate**: this machine has a known, independently-diagnosed, machine-level JVM/Gradle AF_UNIX loopback-socket defect that blocks `flutter build apk` locally (unrelated to app code — see SDD ledger). The project's standing local-verification policy for the rest of this run is `flutter analyze` + `flutter test`; `flutter build apk` is deferred to CI. Step 2 below is amended accordingly.
+
 **Files:**
 - Create: `lib/core/di/injection.dart`, `lib/app/bootstrap.dart`, `lib/app/scripe_coach_app.dart`, `lib/app/app_bloc_observer.dart`, `lib/main.dart`
 - Test: `test/app/app_bloc_observer_test.dart`
 
 **Interfaces:**
-- Produces: `configureDependencies(AppConfig)` — registers (lazy) config, logger, vault, db opener, purge, ApiClient with interceptor chain **order: Auth → Refresh → Retry → debug logger**, AuthApi/refresher, AuthBloc, ConnectivityBloc, worker, lease, inactivity; `RefreshInterceptor.onSessionExpired` wired to `authBloc.add(SessionExpired())`. `bootstrap()`: ensureInitialized → orientation portrait → `FlutterError.onError` + `PlatformDispatcher.onError` → crash reporter slot → DI → `runApp`. `AppBlocObserver extends BlocObserver` — `onEvent` logs redacted event runtimeType (the audit/intent hook), `onError` → crash reporter. `ScripeCoachApp`: `MaterialApp.router` with themes (Task 6), l10n delegates, locale from `LocaleBloc` (Task 22), router (Task 19).
+- Produces: `configureDependencies(AppConfig)` — registers (lazy) config, logger, vault (via `TokenVault.createStorage()` — Task 7's forward note: this factory MUST be used, or iOS Keychain accessibility silently reverts to the package default `KeychainAccessibility.unlocked` instead of the required `first_unlock_this_device`), db opener, purge, **exactly one** `ApiClient` instance app-wide (Task 11's forward note: `RefreshInterceptor._inFlight` is per-instance state — a second `ApiClient`/`RefreshInterceptor` instance would reintroduce the concurrent-refresh race Task 11 built two guards to prevent) with interceptor chain **order: Auth → Refresh → Retry → debug logger**, AuthApi/refresher, AuthBloc, ConnectivityBloc, worker, lease, inactivity; `RefreshInterceptor.onSessionExpired` wired to `authBloc.add(SessionExpired())`. **Decide and document** (Task 12's forward note, left open there) whether `RetryInterceptor` also attaches to `RefreshInterceptor`'s bare replay/refresh Dio clients — nothing prevents it (only `RefreshInterceptor` itself is excluded from those clients, per Task 11's deadlock reasoning), but nothing requires it either; your call, just make it a decision, not a silent gap. **Wire `OfflineLease.renew()`/`renewWithDefaultHorizon()` synchronously as part of session establishment** (Task 17's forward note: `OfflineLease.check()` treats "never renewed" as `active` by design, specifically so a fresh login doesn't self-destruct before its first renew — that only holds if renew is actually called at login, not deferred to "next sync"). **Wire the `/locked` route to `InactivityService`** (Task 19's forward note: `InactivityService` is a plain callback service — `onLock`/`onReauthRequired` — with no `Stream`/`Listenable` of its own, deliberately left unwired from `authRedirect`; this task is where it gets connected, e.g. a second, narrower redirect/listener layered on top of the `AuthState`-driven one, your call on exact mechanism). `bootstrap()`: ensureInitialized → orientation portrait → `FlutterError.onError` + `PlatformDispatcher.onError` → crash reporter slot → DI → `runApp`. `AppBlocObserver extends BlocObserver` — `onEvent` logs redacted event runtimeType (the audit/intent hook), `onError` → crash reporter. `ScripeCoachApp`: `MaterialApp.router` with themes (Task 6), l10n delegates, **`locale` parameter defaulting to `Locale('en')` for now (see ordering-gap fix above — Task 22 wires in `LocaleBloc` later)**, router (Task 19).
 
 - [ ] **Step 1: Failing test:** observer forwards `onError` to injected `CrashReporter` fake; logs event type without payload (redaction — assert payload text absent).
-- [ ] **Step 2: Implement + `flutter build apk --debug --flavor dev` green.** Commit `feat: composition root, bootstrap, app shell with audit observer`.
+- [ ] **Step 2: Implement. Verify with `flutter analyze` + `flutter test` (this machine's standing local gate — see build-gate fix above; do not spend time on `flutter build apk` here).** Commit `feat: composition root, bootstrap, app shell with audit observer`.
 
 ### Task 21: Screens — splash, login flow, locked
 
@@ -538,13 +542,14 @@ test('refresh failure clears session and signals expiry once', () async {
 
 **Files:**
 - Create: `lib/features/home/presentation/views/home_view.dart`, `lib/features/settings/presentation/views/settings_view.dart`, `lib/features/settings/presentation/blocs/locale_bloc.dart`, `theme_bloc.dart`
+- Modify: `lib/app/scripe_coach_app.dart`, `lib/core/di/injection.dart` (Task 20 built these with a fixed `Locale('en')` default and static light/dark theme, exactly so this task could wire in the real blocs without restructuring — see Task 20's ordering-gap note)
 - Test: `test/features/settings/locale_bloc_test.dart`
 
 **Interfaces:**
-- Produces: `LocaleBloc` (events `LocaleChanged(Locale)`; persisted via injected key-value store abstraction over shared prefs-free simple file or secure-storage-free plain prefs — use `SharedPreferencesAsync` wrapper `KeyValueStore` with in-memory fake for tests); `ThemeBloc` (`ThemeModeChanged`); Home = shell with bottom nav (Home/Settings), offline `AppBanner` driven by `ConnectivityBloc`, sync-status stub text; Settings = language switch (en/ar — full RTL relayout), theme selector, logout (`LogoutRequested` → revoke), about (package_info version).
+- Produces: `LocaleBloc` (events `LocaleChanged(Locale)`; persisted via injected key-value store abstraction over shared prefs-free simple file or secure-storage-free plain prefs — use `SharedPreferencesAsync` wrapper `KeyValueStore` with in-memory fake for tests); `ThemeBloc` (`ThemeModeChanged`); Home = shell with bottom nav (Home/Settings), offline `AppBanner` driven by `ConnectivityBloc`, sync-status stub text; Settings = language switch (en/ar — full RTL relayout), theme selector, logout (`LogoutRequested` → revoke), about (package_info version). **Also wire `LocaleBloc`/`ThemeBloc` into `ScripeCoachApp`'s `locale`/`themeMode` in this task** — register both in `injection.dart`, replace `scripe_coach_app.dart`'s fixed `Locale('en')` default with the bloc-driven value (`BlocBuilder`/equivalent), same for theme mode. This closes the seam Task 20 deliberately left open.
 
 - [ ] **Step 1: bloc_test:** LocaleBloc persists + emits; Arabic selection produces `Locale('ar')`.
-- [ ] **Step 2: Implement.** Manual check: `flutter run --flavor dev`, switch to Arabic → whole app RTL, switches stay LTR. Tests green → commit `feat: home shell and settings with locale and theme blocs`.
+- [ ] **Step 2: Implement, including the `ScripeCoachApp`/`injection.dart` wiring above.** Verify with `flutter analyze` + `flutter test` (this machine's standing local gate — `flutter build apk`/`flutter run` on a real device aren't available here; if you have a way to sanity-check RTL relayout via a widget test, do so, otherwise note it as manually-unverifiable-here). Tests green → commit `feat: home shell and settings with locale and theme blocs`.
 
 ### Task 23: Repo docs + final gates
 
@@ -552,8 +557,8 @@ test('refresh failure clears session and signals expiry once', () async {
 - Modify: `README.md` (run/flavor/env instructions, architecture pointer, RTL review checklist)
 - Create: `docs/architecture/edge-case-verification.md` (checklist copy of spec §20 with per-item test pointers)
 
-- [ ] **Step 1:** README: setup (`cp env/example.json env/dev.json`), run commands per flavor, test command, l10n regen, build_runner, links to spec + plan. Edge-case doc maps each spec §20 item → test file or "manual/deferred (reason)".
-- [ ] **Step 2: Full gate:** `flutter analyze --fatal-infos` + `flutter test` + debug builds both flavors dev/stg. All green → commit `docs: readme and edge-case verification map`.
+- [ ] **Step 1:** README: setup (`cp env/example.json env/dev.json`), run commands per flavor, test command, l10n regen, build_runner, links to spec + plan. Edge-case doc maps each spec §20 item → test file or "manual/deferred (reason)". Note in the README's verification section that local `flutter build apk` is currently blocked on the dev machine used to build this skeleton by a diagnosed, machine-level JVM/Gradle defect unrelated to app code (see SDD ledger) — CI is the authoritative Android build gate until that's resolved.
+- [ ] **Step 2: Full gate.** `flutter analyze --fatal-infos` + `flutter test` (this machine's standing local gate). Debug builds for both flavors (dev/stg) are CI's job (Task 2's workflow) — if you have working local `flutter build apk` (i.e. you're not hitting the diagnosed defect), run both flavors and report the result; if you hit the same defect, don't re-diagnose it, just note it and move on. All green (analyze+test, plus builds if available) → commit `docs: readme and edge-case verification map`.
 
 ---
 
@@ -634,12 +639,13 @@ When the external design system import lands (spec §21 open items), re-check th
 more assets may exist in `SCRIPE-Frontend` by then that aren't listed here yet.
 ```
 
-- [ ] **Step 4: Verify icons generated and app still builds.**
+- [ ] **Step 4: Verify icons generated and analyze is clean.**
 
 ```bash
 flutter analyze --fatal-infos
-flutter build apk --debug --flavor dev --dart-define-from-file=env/dev.json
 ```
+
+`flutter build apk` is this machine's standing exception (diagnosed machine-level JVM/Gradle defect, see SDD ledger) — CI (Task 2's workflow) is the authoritative build gate; if local `flutter build apk` happens to work for you, run it and report the result, otherwise don't re-diagnose it.
 
 Manually confirm (self-review, not automatable): open `android/app/src/main/res/mipmap-xxxhigh dpi/ic_launcher.png` (or equivalent generated mipmap) and visually check the mark isn't clipped by the adaptive-icon circular mask — if it looks cropped, report `DONE_WITH_CONCERNS` rather than trying to re-pad the source asset yourself (padding the canonical mark is a design decision, not an implementation one).
 
