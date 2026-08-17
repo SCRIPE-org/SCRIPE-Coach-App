@@ -1,0 +1,19 @@
+/* SCRIPE Mobile — elevation. Structure comes from borders and surface steps, not shadow. Shadow is reserved for things that genuinely float above the workspace (sheets, dialogs, toasts, dragged markers). Never glow. */
+:root{
+--shadow-0:none;/* @kind other */
+--shadow-1:0 1px 0 rgba(11,13,18,.04);
+--shadow-2:0 2px 6px -2px rgba(11,13,18,.09),0 1px 0 rgba(11,13,18,.04);
+--shadow-3:0 16px 34px -12px rgba(11,13,18,.22),0 2px 6px rgba(11,13,18,.07);
+--shadow-sheet:0 -14px 40px -12px rgba(11,13,18,.26);
+--shadow-drag:0 10px 22px -8px rgba(11,13,18,.4);
+--shadow-nav:0 -1px 0 var(--nav-border);
+--opacity-disabled:.45;/* @kind other */--opacity-scrim:.55;/* @kind other */
+--z-base:0;/* @kind other */--z-sticky:20;/* @kind other */--z-nav:40;/* @kind other */--z-sheet:60;/* @kind other */--z-dialog:70;/* @kind other */--z-toast:80;/* @kind other */
+}
+[data-theme="dark"]{
+--shadow-1:0 1px 0 rgba(0,0,0,.4);
+--shadow-2:0 2px 8px -3px rgba(0,0,0,.5);
+--shadow-3:0 16px 36px -12px rgba(0,0,0,.66);
+--shadow-sheet:0 -14px 44px -12px rgba(0,0,0,.7);
+--shadow-drag:0 10px 24px -8px rgba(0,0,0,.7);
+}

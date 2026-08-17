@@ -1,0 +1,42 @@
+/* SCRIPE Mobile — type scale. Mobile-first px; nothing below 12px (outdoor readability).
+   Roles: display = expanded Archivo, identity moments only · title/body/label = IBM Plex Sans · metric/overline/data = IBM Plex Mono (tabular, instrumentation).
+   AR: taller rhythm, zero tracking, never uppercase. */
+:root{
+--fs-display-lg:32px;--lh-display-lg:36px;--fs-display:26px;--lh-display:30px;
+--fs-title-xl:23px;--lh-title-xl:29px;--fs-title-lg:19px;--lh-title-lg:26px;--fs-title:17px;--lh-title:23px;
+--fs-body-lg:16px;--lh-body-lg:24px;--fs-body:15px;--lh-body:22px;--fs-body-sm:13px;--lh-body-sm:18px;
+--fs-label-lg:14px;--lh-label-lg:20px;--fs-label:13px;--lh-label:16px;--fs-caption:12px;--lh-caption:16px;--fs-overline:11px;--lh-overline:14px;
+--fs-metric-xl:34px;--lh-metric-xl:36px;--fs-metric-lg:26px;--lh-metric-lg:30px;--fs-metric:19px;--lh-metric:24px;--fs-data:13px;--lh-data:18px;
+--fw-regular:400;/* @kind font */--fw-medium:500;/* @kind font */--fw-semibold:600;/* @kind font */--fw-bold:700;/* @kind font */
+--tracking-tight:-0.015em;/* @kind font */--tracking-display:0.005em;/* @kind font */--tracking-overline:0.1em;/* @kind font */--tracking-metric:-0.01em;/* @kind font */
+}
+.t-display-lg{font-family:var(--font-display);font-stretch:var(--width-display);font-size:var(--fs-display-lg);line-height:var(--lh-display-lg);font-weight:var(--fw-bold);letter-spacing:var(--tracking-display)}
+.t-display{font-family:var(--font-display);font-stretch:var(--width-display);font-size:var(--fs-display);line-height:var(--lh-display);font-weight:var(--fw-bold);letter-spacing:var(--tracking-display)}
+.t-display-caps{font-family:var(--font-display);font-stretch:var(--width-display);font-size:var(--fs-display);line-height:var(--lh-display);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:0.04em}
+.t-title-xl{font-size:var(--fs-title-xl);line-height:var(--lh-title-xl);font-weight:var(--fw-bold);letter-spacing:var(--tracking-tight)}
+.t-title-lg{font-size:var(--fs-title-lg);line-height:var(--lh-title-lg);font-weight:var(--fw-semibold);letter-spacing:-0.01em}
+.t-title{font-size:var(--fs-title);line-height:var(--lh-title);font-weight:var(--fw-semibold)}
+.t-body-lg{font-size:var(--fs-body-lg);line-height:var(--lh-body-lg);font-weight:var(--fw-regular)}
+.t-body{font-size:var(--fs-body);line-height:var(--lh-body);font-weight:var(--fw-regular)}
+.t-body-sm{font-size:var(--fs-body-sm);line-height:var(--lh-body-sm);font-weight:var(--fw-regular)}
+.t-label-lg{font-size:var(--fs-label-lg);line-height:var(--lh-label-lg);font-weight:var(--fw-semibold)}
+.t-label{font-size:var(--fs-label);line-height:var(--lh-label);font-weight:var(--fw-semibold)}
+.t-caption{font-size:var(--fs-caption);line-height:var(--lh-caption);font-weight:var(--fw-medium)}
+/* overline = mono technical label: section rails, panel headers, field group titles */
+.t-overline{font-family:var(--font-mono);font-size:var(--fs-overline);line-height:var(--lh-overline);font-weight:var(--fw-semibold);letter-spacing:var(--tracking-overline);text-transform:uppercase}
+/* metrics = mono tabular: time, counts, duration, completion, evidence, queue depth */
+.t-metric-xl{font-family:var(--font-mono);font-size:var(--fs-metric-xl);line-height:var(--lh-metric-xl);font-weight:var(--fw-semibold);font-variant-numeric:tabular-nums;letter-spacing:var(--tracking-metric)}
+.t-metric-lg{font-family:var(--font-mono);font-size:var(--fs-metric-lg);line-height:var(--lh-metric-lg);font-weight:var(--fw-semibold);font-variant-numeric:tabular-nums;letter-spacing:var(--tracking-metric)}
+.t-metric{font-family:var(--font-mono);font-size:var(--fs-metric);line-height:var(--lh-metric);font-weight:var(--fw-semibold);font-variant-numeric:tabular-nums}
+.t-data{font-family:var(--font-mono);font-size:var(--fs-data);line-height:var(--lh-data);font-weight:var(--fw-medium);font-variant-numeric:tabular-nums}
+/* measurements are LTR runs: isolate so ranges like 17:00–18:30 never reorder inside RTL text */
+.t-metric-xl,.t-metric-lg,.t-metric,.t-data,.t-num,.t-mono,.scr-metric>.v{unicode-bidi:isolate;direction:ltr}
+.t-num{font-variant-numeric:tabular-nums}
+.t-mono{font-family:var(--font-mono);font-size:13px;line-height:18px}
+/* Arabic: taller rhythm, zero tracking, never uppercase; display face falls back to Plex Arabic */
+[lang="ar"],[lang="ar"] *{letter-spacing:0}
+[lang="ar"] .t-display-lg,[lang="ar"] .t-display,[lang="ar"] .t-display-caps{font-family:var(--font-arabic);font-stretch:normal;text-transform:none;font-weight:var(--fw-bold);line-height:1.35}
+[lang="ar"] .t-overline{font-family:var(--font-arabic);text-transform:none;font-size:12px;letter-spacing:0}
+[lang="ar"] .t-body{line-height:24px}
+[lang="ar"] .t-body-lg{line-height:26px}
+[lang="ar"] .t-body-sm{line-height:20px}

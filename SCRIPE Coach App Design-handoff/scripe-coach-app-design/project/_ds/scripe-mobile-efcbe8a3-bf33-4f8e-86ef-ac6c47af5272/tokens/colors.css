@@ -1,0 +1,115 @@
+/* SCRIPE Mobile — color. Three tiers: primitives → semantic → component. Light = :root (Stone canvas), dark = [data-theme="dark"] (Ink canvas).
+   Signal Lime is a controlled operational signal: primary action, selection, focus, progress, review-ready. It is NEVER success, never a background wash, never body text. */
+:root{
+/* ── primitives — Signal Lime ── */
+--lime-50:#F8FFE4;--lime-100:#EFFFBE;--lime-200:#E1FF8A;--lime-300:#D3FF52;--lime-400:#CBFF1F;--lime-500:#C6FF00;--lime-600:#ADE000;--lime-700:#8CB800;--lime-800:#6B8D00;--lime-900:#4E6700;--lime-950:#2C3B00;
+/* ── primitives — Ink / Charcoal (dark structure) ── */
+--ink-1000:#05070A;--ink-950:#0B0D12;--ink-900:#12141A;--ink-850:#1A1D22;--ink-800:#23262D;--ink-750:#2C3037;--ink-700:#363B43;
+/* ── primitives — Mineral (technical middle neutrals) ── */
+--mineral-700:#3B4048;--mineral-600:#4F535B;--mineral-500:#6C7078;--mineral-400:#8F939B;--mineral-300:#B5B8BE;--mineral-200:#D2D4D8;
+/* ── primitives — Stone (warm neutral light structure) ── */
+--stone-50:#FBFAF8;--stone-100:#F4F2EE;--stone-150:#EFEDE8;--stone-200:#E7E5E1;--stone-300:#D8D5CF;--stone-400:#C6C2BA;
+--white:#FFFFFF;
+/* ── primitives — state hues (independent of brand) ── */
+--green-300:#7CDCA6;--green-400:#35C878;--green-500:#12A150;--green-600:#0E7C3F;--green-700:#0B6132;
+--blue-300:#93B7FF;--blue-400:#6A9BFF;--blue-500:#2E6BE6;--blue-600:#2255C4;--blue-700:#1B4299;
+--cyan-300:#7FDCEC;--cyan-400:#46C6DE;--cyan-500:#0E9BB8;--cyan-600:#0B7B93;--cyan-700:#095F72;
+--amber-300:#F9C784;--amber-400:#F5A03D;--amber-500:#E07A00;--amber-600:#A85800;--amber-700:#834500;
+--red-300:#F7A9AC;--red-400:#F1666B;--red-500:#DC3A3F;--red-600:#B32A2F;--red-700:#8A2024;
+--rose-300:#F2A6C6;--rose-400:#E86BA8;--rose-500:#C0357A;--rose-600:#98275F;
+--slate-300:#AFBCD6;--slate-400:#93A4C7;--slate-500:#5A6B8C;--slate-600:#43516D;
+/* ── semantic — surfaces ── */
+--surface-canvas:var(--stone-150);--surface-1:var(--white);--surface-2:var(--stone-50);--surface-3:var(--white);--surface-inset:var(--stone-200);--surface-sunken:var(--stone-100);
+--surface-inverse:var(--ink-950);--surface-command:var(--ink-950);--surface-command-2:var(--ink-850);--surface-brand-subtle:var(--lime-50);--scrim:rgba(11,13,18,.55);
+/* ── semantic — borders ── */
+--border-subtle:#ECEAE6;--border-default:#DDDAD4;--border-strong:var(--stone-400);--border-inverse:rgba(255,255,255,.16);--border-command:rgba(255,255,255,.1);
+/* ── semantic — text ── */
+--text-primary:#14161B;--text-secondary:var(--mineral-600);--text-tertiary:#737780;--text-disabled:#A9ACB3;--text-inverse:#F4F5F6;
+--text-on-brand:var(--ink-950);--text-on-inverse:#F4F5F6;--text-brand:var(--lime-900);--text-link:var(--text-primary);--text-link-hover:var(--lime-900);
+/* ── semantic — primary action (Ink on Signal Lime) ── */
+--action-primary-bg:var(--lime-500);--action-primary-bg-hover:var(--lime-600);--action-primary-bg-press:var(--lime-700);--action-primary-text:var(--ink-950);
+--action-secondary-bg:var(--white);--action-secondary-bg-hover:var(--stone-100);--action-secondary-bg-press:var(--stone-200);--action-secondary-text:var(--text-primary);--action-secondary-border:var(--stone-300);
+--action-command-bg:var(--ink-950);--action-command-bg-hover:var(--ink-850);--action-command-text:#F4F5F6;
+--action-ghost-bg-hover:rgba(20,22,27,.05);--action-ghost-bg-press:rgba(20,22,27,.09);
+--action-danger-bg:var(--red-600);--action-danger-bg-hover:#9F2429;--action-danger-text:var(--white);
+--action-disabled-bg:var(--stone-200);--action-disabled-text:var(--text-disabled);
+/* ── semantic — selection / focus / nav ── */
+--selected-bg:#F5FFD8;--selected-border:var(--lime-700);--selected-text:var(--text-primary);--selected-rule:var(--lime-500);--selected-marker:var(--lime-600);
+--focus-ring:var(--ink-950);--focus-halo:rgba(198,255,0,.45);
+--nav-active:var(--text-primary);--nav-inactive:var(--mineral-500);--nav-indicator:var(--lime-500);
+/* ── semantic — operational status. Each: base (icon/dot) · bg (tint) · text (readable) · border. Always paired with icon + label. ── */
+--success-base:var(--green-500);--success-bg:#E6F5EC;--success-text:var(--green-600);--success-border:#C0E5CE;
+--info-base:var(--blue-500);--info-bg:#E9EFFC;--info-text:var(--blue-600);--info-border:#C6D8F7;
+--warning-base:var(--amber-500);--warning-bg:#FCF1E3;--warning-text:var(--amber-600);--warning-border:#F3D9B4;
+--danger-base:var(--red-500);--danger-bg:#FBEAEA;--danger-text:var(--red-600);--danger-border:#F5C9CA;
+--neutral-status-base:var(--mineral-400);--neutral-status-bg:var(--stone-200);--neutral-status-text:var(--mineral-600);--neutral-status-border:var(--stone-300);
+/* connectivity + work-state family */
+--offline-base:var(--ink-850);--offline-bg:var(--ink-850);--offline-text:#F2F3F4;--offline-border:rgba(255,255,255,.14);
+--sync-base:var(--cyan-500);--sync-bg:#E3F4F8;--sync-text:var(--cyan-600);--sync-border:#BCE2EB;
+--queued-base:var(--slate-500);--queued-bg:#EDEFF4;--queued-text:var(--slate-600);--queued-border:#CBD2E0;
+--conflict-base:var(--rose-500);--conflict-bg:#FCEAF2;--conflict-text:var(--rose-600);--conflict-border:#F4CBDD;
+--rejected-base:var(--red-700);--rejected-bg:#F7E8E8;--rejected-text:var(--red-700);--rejected-border:#EFC4C4;
+--review-base:var(--lime-700);--review-bg:#F6FFDE;--review-text:var(--lime-900);--review-border:#DCEFA4;
+--readonly-base:var(--mineral-500);--readonly-bg:var(--stone-100);--readonly-text:var(--mineral-600);--readonly-border:var(--stone-400);
+/* ── semantic — progress ── */
+--progress-track:var(--stone-300);--progress-fill:var(--lime-600);--progress-fill-dev:var(--blue-500);--progress-fill-evidence:var(--cyan-500);
+/* ── football intelligence (pack accent) ── */
+--intel-accent:var(--lime-800);--intel-accent-subtle:var(--lime-50);--intel-rule:var(--lime-500);
+/* ── pitch — spatial contexts only, never the app shell ── */
+--pitch-surface:#20402F;--pitch-surface-deep:#193325;--pitch-line:rgba(255,255,255,.42);--pitch-zone:rgba(255,255,255,.05);--pitch-zone-active:rgba(198,255,0,.14);
+--pitch-tint-surface:#EBEEE9;--pitch-tint-line:#C7D0C6;
+--marker-team-a-bg:var(--ink-900);--marker-team-a-text:#F4F5F6;--marker-team-a-ring:rgba(255,255,255,.85);
+--marker-team-b-bg:var(--stone-100);--marker-team-b-text:var(--ink-950);--marker-team-b-ring:rgba(11,13,18,.7);
+--marker-gk-bg:var(--blue-500);--marker-gk-text:var(--white);--marker-neutral-bg:var(--mineral-500);--marker-neutral-text:var(--white);
+--marker-selected-ring:var(--lime-500);
+/* ── component tokens ── */
+--appbar-bg:var(--surface-1);--appbar-border:var(--border-default);--nav-bg:var(--surface-1);--nav-border:var(--border-default);
+--sheet-bg:var(--surface-1);--dialog-bg:var(--surface-1);--panel-bg:var(--surface-1);--panel-border:var(--border-default);--panel-header-bg:var(--stone-100);
+--input-bg:var(--white);--input-border:var(--stone-300);--input-border-focus:var(--ink-950);--input-text:var(--text-primary);
+--chip-bg:var(--white);--chip-border:var(--stone-300);--metric-text:var(--text-primary);--metric-label:var(--text-tertiary);
+--toast-bg:var(--ink-950);--toast-text:#F4F5F6;--toast-action:var(--lime-400);
+--fab-bg:var(--lime-500);--fab-text:var(--ink-950);
+}
+[data-theme="dark"]{
+/* dark = Ink canvas with Charcoal surfaces. Elevation = lighter surface + hairline, never glow, never pure black. */
+--surface-canvas:var(--ink-950);--surface-1:var(--ink-900);--surface-2:var(--ink-850);--surface-3:var(--ink-800);--surface-inset:var(--ink-1000);--surface-sunken:var(--ink-1000);
+--surface-inverse:var(--stone-100);--surface-command:var(--ink-1000);--surface-command-2:var(--ink-900);--surface-brand-subtle:rgba(198,255,0,.09);--scrim:rgba(0,0,0,.68);
+--border-subtle:rgba(255,255,255,.07);--border-default:rgba(255,255,255,.12);--border-strong:rgba(255,255,255,.26);--border-inverse:rgba(11,13,18,.2);--border-command:rgba(255,255,255,.08);
+--text-primary:#F2F3F4;--text-secondary:#A8ADB5;--text-tertiary:#7B818A;--text-disabled:#565B63;--text-inverse:#14161B;
+--text-on-brand:var(--ink-950);--text-on-inverse:#14161B;--text-brand:var(--lime-300);--text-link:var(--lime-300);--text-link-hover:var(--lime-200);
+--action-primary-bg:var(--lime-500);--action-primary-bg-hover:var(--lime-400);--action-primary-bg-press:var(--lime-600);--action-primary-text:var(--ink-950);
+--action-secondary-bg:var(--ink-800);--action-secondary-bg-hover:var(--ink-750);--action-secondary-bg-press:var(--ink-700);--action-secondary-text:var(--text-primary);--action-secondary-border:rgba(255,255,255,.16);
+--action-command-bg:var(--ink-800);--action-command-bg-hover:var(--ink-750);--action-command-text:#F2F3F4;
+--action-ghost-bg-hover:rgba(255,255,255,.07);--action-ghost-bg-press:rgba(255,255,255,.12);
+--action-danger-bg:var(--red-500);--action-danger-bg-hover:#E8494E;--action-danger-text:var(--white);
+--action-disabled-bg:rgba(255,255,255,.07);--action-disabled-text:var(--text-disabled);
+--selected-bg:rgba(198,255,0,.12);--selected-border:var(--lime-500);--selected-text:var(--lime-200);--selected-rule:var(--lime-500);--selected-marker:var(--lime-400);
+--focus-ring:var(--lime-400);--focus-halo:rgba(198,255,0,.3);
+--nav-active:var(--lime-400);--nav-inactive:var(--mineral-400);--nav-indicator:var(--lime-500);
+--success-base:var(--green-400);--success-bg:rgba(53,200,120,.12);--success-text:#5BD68F;--success-border:rgba(53,200,120,.3);
+--info-base:var(--blue-400);--info-bg:rgba(106,155,255,.12);--info-text:var(--blue-300);--info-border:rgba(106,155,255,.32);
+--warning-base:var(--amber-400);--warning-bg:rgba(245,160,61,.12);--warning-text:var(--amber-300);--warning-border:rgba(245,160,61,.32);
+--danger-base:var(--red-400);--danger-bg:rgba(241,102,107,.12);--danger-text:#F79196;--danger-border:rgba(241,102,107,.34);
+--neutral-status-base:var(--mineral-500);--neutral-status-bg:rgba(255,255,255,.06);--neutral-status-text:var(--mineral-300);--neutral-status-border:rgba(255,255,255,.12);
+--offline-base:var(--mineral-300);--offline-bg:var(--ink-800);--offline-text:#F2F3F4;--offline-border:rgba(255,255,255,.16);
+--sync-base:var(--cyan-400);--sync-bg:rgba(70,198,222,.11);--sync-text:var(--cyan-300);--sync-border:rgba(70,198,222,.32);
+--queued-base:var(--slate-400);--queued-bg:rgba(147,164,199,.11);--queued-text:var(--slate-300);--queued-border:rgba(147,164,199,.34);
+--conflict-base:var(--rose-400);--conflict-bg:rgba(232,107,168,.12);--conflict-text:var(--rose-300);--conflict-border:rgba(232,107,168,.34);
+--rejected-base:var(--red-400);--rejected-bg:rgba(220,58,63,.14);--rejected-text:var(--red-300);--rejected-border:rgba(220,58,63,.38);
+--review-base:var(--lime-400);--review-bg:rgba(198,255,0,.1);--review-text:var(--lime-200);--review-border:rgba(198,255,0,.32);
+--readonly-base:var(--mineral-400);--readonly-bg:rgba(255,255,255,.05);--readonly-text:var(--mineral-300);--readonly-border:rgba(255,255,255,.24);
+--progress-track:rgba(255,255,255,.12);--progress-fill:var(--lime-500);--progress-fill-dev:var(--blue-400);--progress-fill-evidence:var(--cyan-400);
+--intel-accent:var(--lime-400);--intel-accent-subtle:rgba(198,255,0,.1);--intel-rule:var(--lime-500);
+--pitch-surface:#183325;--pitch-surface-deep:#12271C;--pitch-line:rgba(255,255,255,.34);--pitch-zone:rgba(255,255,255,.04);--pitch-zone-active:rgba(198,255,0,.12);
+--pitch-tint-surface:#141A16;--pitch-tint-line:#28352C;
+--marker-team-a-bg:#F2F3F4;--marker-team-a-text:var(--ink-950);--marker-team-a-ring:rgba(11,13,18,.8);
+--marker-team-b-bg:var(--ink-800);--marker-team-b-text:#F2F3F4;--marker-team-b-ring:rgba(255,255,255,.7);
+--marker-gk-bg:var(--blue-400);--marker-gk-text:var(--ink-950);--marker-neutral-bg:var(--mineral-500);--marker-neutral-text:#F2F3F4;
+--marker-selected-ring:var(--lime-400);
+--appbar-bg:var(--surface-1);--appbar-border:var(--border-subtle);--nav-bg:var(--ink-900);--nav-border:var(--border-subtle);
+--sheet-bg:var(--surface-3);--dialog-bg:var(--surface-3);--panel-bg:var(--surface-1);--panel-border:var(--border-subtle);--panel-header-bg:var(--ink-850);
+--input-bg:var(--ink-850);--input-border:rgba(255,255,255,.18);--input-border-focus:var(--lime-400);--input-text:var(--text-primary);
+--chip-bg:var(--ink-850);--chip-border:rgba(255,255,255,.16);
+--toast-bg:var(--ink-800);--toast-text:#F2F3F4;--toast-action:var(--lime-400);
+--fab-bg:var(--lime-500);--fab-text:var(--ink-950);
+}

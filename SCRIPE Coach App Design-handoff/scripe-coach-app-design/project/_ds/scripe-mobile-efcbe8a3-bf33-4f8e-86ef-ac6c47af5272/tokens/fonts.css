@@ -1,0 +1,10 @@
+/* SCRIPE Mobile — type families. Instrumentation pairing: IBM Plex Sans (UI, EN) · IBM Plex Sans Arabic (AR) · IBM Plex Mono (metrics, timers, codes, overlines) · Archivo at expanded width (identity moments only).
+   No brand font binaries were provided — these are Google Fonts stand-ins. Swap to @font-face when official files arrive; keep the four roles. */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Archivo:wdth,wght@100..125,500..800&display=swap');
+:root{
+--font-sans:"IBM Plex Sans","IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",sans-serif;
+--font-arabic:"IBM Plex Sans Arabic","IBM Plex Sans",system-ui,"Segoe UI",sans-serif;
+--font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+--font-display:"Archivo","IBM Plex Sans",system-ui,sans-serif;
+--width-display:125%;/* @kind font */
+}

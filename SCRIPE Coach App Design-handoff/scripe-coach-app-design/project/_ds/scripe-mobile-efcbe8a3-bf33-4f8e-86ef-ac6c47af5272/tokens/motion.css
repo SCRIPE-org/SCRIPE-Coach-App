@@ -1,0 +1,9 @@
+/* SCRIPE Mobile — motion. Quieter than the marketing site: fast, directional, predictable. Motion reports state; it never decorates. No glows, no floating idle animation, no dramatic page transitions during operational work. */
+:root{
+--dur-instant:80ms;/* @kind other */--dur-fast:140ms;/* @kind other */--dur-standard:200ms;/* @kind other */--dur-deliberate:260ms;/* @kind other */--dur-spatial:340ms;/* @kind other */
+--ease-standard:cubic-bezier(.2,0,0,1);/* @kind other */--ease-decelerate:cubic-bezier(0,0,.2,1);/* @kind other */--ease-accelerate:cubic-bezier(.4,0,1,1);/* @kind other */--ease-settle:cubic-bezier(.2,1.1,.3,1);/* @kind other */
+--ease-spring:var(--ease-settle);/* @kind other */
+}
+@media (prefers-reduced-motion:reduce){
+*,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
+}

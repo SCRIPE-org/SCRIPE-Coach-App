@@ -1,0 +1,13 @@
+/* SCRIPE Mobile — space, size, radius, touch. 4px base scale. Geometry is engineered: small controlled radii, hairline dividers, accent rails — no pill panels, no soft floating cards. */
+:root{
+--sp-0:0;/* @kind spacing */--sp-05:2px;--sp-1:4px;--sp-15:6px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--sp-8:32px;--sp-10:40px;--sp-12:48px;--sp-16:64px;
+--gutter-mobile:16px;--gutter-mobile-lg:20px;--gutter-tablet:24px;
+--card-pad:16px;--card-pad-lg:20px;--section-gap:24px;--stack-gap:12px;--inline-gap:8px;
+--touch-min:44px;--touch:48px;--touch-lg:56px;
+/* radii: xs micro-chips · sm inputs/chips · md buttons/controls · lg panels · xl sheets/dialogs · full only for physically round things (switch, avatar, player marker) */
+--radius-xs:2px;--radius-sm:4px;--radius-md:6px;--radius-lg:8px;--radius-xl:12px;--radius-full:999px;
+--border-w:1px;--border-w-strong:1.5px;--border-w-selected:2px;--rule-w:3px;
+--icon-xs:16px;--icon-sm:18px;--icon-md:20px;--icon-lg:24px;--icon-xl:28px;
+--avatar-sm:28px;--avatar-md:36px;--avatar-lg:48px;--avatar-xl:64px;
+--control-h-sm:36px;--control-h:44px;--control-h-lg:52px;
+}
