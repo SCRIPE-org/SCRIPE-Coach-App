@@ -21,10 +21,12 @@ import 'package:scripe_coach/core/errors/app_exception.dart';
 /// - 401 -> [UnauthorizedException] (`code` from the response body's
 ///   `errorCode` field, e.g. `SESSION_EXPIRED`)
 /// - 403 -> [ForbiddenException]
-/// - **422 -> [ValidationException]** with `fieldErrors` parsed from the
-///   body's `errors` map -- **not 400**. This backend returns validation
-///   failures as 422, so a naive "400 = validation" mapping would silently
-///   misclassify every validation error on this API as [UnknownException].
+/// - **422 -> [ValidationException]** -- **not 400**. This backend returns
+///   FluentValidation failures as 422, so a naive "400 = validation"
+///   mapping would silently misclassify every validation error on this API
+///   as [UnknownException]. See [_extractFieldErrors] for what
+///   `fieldErrors` actually contains -- this backend never sends a real
+///   per-field map on this path, only a single combined message.
 /// - 409 -> [ConflictException]
 /// - 5xx -> [ServerException]
 /// - anything else (400, 404, 429, badCertificate, cancel, unknown dio
@@ -134,22 +136,72 @@ class ErrorMapper {
     return null;
   }
 
-  /// Parses a 422 body shaped like `{"errors": {"email": ["required"]}}`
-  /// into [ValidationException.fieldErrors]. Anything that doesn't match
-  /// that shape degrades to an empty map rather than throwing -- a
-  /// malformed/unexpected error body must not itself crash error handling.
+  /// Synthetic [ValidationException.fieldErrors] key for a validation
+  /// failure this backend did not attribute to any specific field. See
+  /// [_extractFieldErrors] -- on the real, reachable 422 path this is the
+  /// *only* key that is ever populated. Named after the same convention as
+  /// Django REST Framework's `non_field_errors`, since that is exactly what
+  /// this is.
+  static const String nonFieldErrorsKey = '_general';
+
+  /// Builds [ValidationException.fieldErrors] from a 422 body.
+  ///
+  /// Verified against the real backend while implementing Task 13
+  /// (`Core.Application.Behaviors.ValidationBehavior<TRequest,TResponse>`
+  /// + `Core.Application.Common.ErrorResponse.FromError`): every
+  /// FluentValidation failure on this API is collapsed into **one combined,
+  /// already-localized string** --
+  /// `string.Join("; ", failures.Select(f => f.ErrorMessage))` -- and
+  /// wrapped as `Error.Validation(joinedMessage)`, whose `Code` is always
+  /// the literal `"Error.Validation"` (not per-rule) and whose `Message` is
+  /// that joined string. `ErrorResponse.FromError` only ever constructs
+  /// `ErrorResponse(statusCode, error.Code, error.Message)` -- the
+  /// 3-argument overload -- so the fourth field, `Errors`
+  /// (`IEnumerable<string>?`), is **never populated** on this path; it
+  /// stays `null` and (per `AppJsonContext`'s
+  /// `DefaultIgnoreCondition.WhenWritingNull`) is omitted from the JSON
+  /// entirely. There is consequently no per-field attribution anywhere in
+  /// a real 422 response body from this endpoint family: no
+  /// `{"email": ["required"]}`-shaped map exists to parse. (A genuinely
+  /// map-shaped `errors: {field: [msgs]}` does exist elsewhere on this
+  /// backend -- ASP.NET's automatic `[ApiController]` model-validation
+  /// response for a malformed request body -- but that arrives as a `400`
+  /// `ValidationProblemDetails`, a different shape this app currently maps
+  /// to [UnknownException], not [ValidationException]; the map-parsing
+  /// branch below is kept in case a future endpoint routes that shape
+  /// through here, not because today's 422 path uses it.)
+  ///
+  /// So: parse a real per-field map if one is ever present (forward/
+  /// defensive), otherwise fall back to the body's `message` string under
+  /// [nonFieldErrorsKey] -- that is the only thing this backend actually
+  /// sends today, and dropping it silently would leave a validation
+  /// failure with no error text to show at all. Anything that matches
+  /// neither shape (malformed/non-JSON body, empty message) degrades to an
+  /// empty map rather than throwing.
   static Map<String, List<String>> _extractFieldErrors(dynamic body) {
     if (body is! Map) return const {};
-    final errors = body['errors'];
-    if (errors is! Map) return const {};
 
-    final result = <String, List<String>>{};
-    for (final entry in errors.entries) {
-      final value = entry.value;
-      if (value is List) {
-        result[entry.key.toString()] = value.map((e) => e.toString()).toList();
+    final errors = body['errors'];
+    if (errors is Map) {
+      final result = <String, List<String>>{};
+      for (final entry in errors.entries) {
+        final value = entry.value;
+        if (value is List) {
+          result[entry.key.toString()] = value
+              .map((e) => e.toString())
+              .toList();
+        }
       }
+      if (result.isNotEmpty) return result;
     }
-    return result;
+
+    final message = body['message'];
+    if (message is String && message.isNotEmpty) {
+      return {
+        nonFieldErrorsKey: [message],
+      };
+    }
+
+    return const {};
   }
 }

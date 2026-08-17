@@ -55,7 +55,11 @@ void main() {
       expect(result, isA<ConflictException>());
     });
 
-    test('422 Response -> ValidationException with parsed fieldErrors', () {
+    test('422 Response with a real per-field errors map -> ValidationException '
+        'parses it (defensive/forward-compat branch -- see '
+        "ErrorMapper._extractFieldErrors' doc comment: this backend's real "
+        '422 path never actually sends this shape, only ASP.NET\'s automatic '
+        '400 model-validation response does)', () {
       final result = ErrorMapper.map(
         _response(
           422,
@@ -74,15 +78,40 @@ void main() {
   });
 
   group('422 -> ValidationException field-error parsing', () {
-    test('parses a multi-field, multi-message errors map', () {
+    test(
+      'a real per-field errors map is parsed when present (defensive branch)',
+      () {
+        final result = ErrorMapper.map(
+          _badResponse(
+            422,
+            data: {
+              'errors': {
+                'email': ['required'],
+                'password': ['too short', 'must contain a digit'],
+              },
+            },
+          ),
+        );
+
+        expect(result, isA<ValidationException>());
+        final validation = result as ValidationException;
+        expect(validation.fieldErrors, {
+          'email': ['required'],
+          'password': ['too short', 'must contain a digit'],
+        });
+      },
+    );
+
+    test('the real backend 422 shape (ValidationBehavior.cs: no errors map, '
+        'one joined message) lands under ErrorMapper.nonFieldErrorsKey', () {
       final result = ErrorMapper.map(
         _badResponse(
           422,
           data: {
-            'errors': {
-              'email': ['required'],
-              'password': ['too short', 'must contain a digit'],
-            },
+            'statusCode': 422,
+            'errorCode': 'Error.Validation',
+            'message':
+                "'Username' must not be empty. 'Password' must not be empty.",
           },
         ),
       );
@@ -90,12 +119,13 @@ void main() {
       expect(result, isA<ValidationException>());
       final validation = result as ValidationException;
       expect(validation.fieldErrors, {
-        'email': ['required'],
-        'password': ['too short', 'must contain a digit'],
+        ErrorMapper.nonFieldErrorsKey: [
+          "'Username' must not be empty. 'Password' must not be empty.",
+        ],
       });
     });
 
-    test('empty fieldErrors when the body has no errors map', () {
+    test('empty fieldErrors when the body has neither errors nor message', () {
       final result = ErrorMapper.map(
         _badResponse(422, data: {'errorCode': 'VALIDATION'}),
       );
