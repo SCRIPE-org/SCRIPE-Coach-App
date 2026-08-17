@@ -32,6 +32,16 @@ class AppLogger {
   ///   still catches a truncated/malformed dump where the leading quote
   ///   was cut off -- under-matching here means a leaked secret, so this
   ///   errs toward matching too much rather than too little.
+  /// - `\b` word boundaries wrap the alternation so it can only start/end
+  ///   matching at a real word boundary, not mid-identifier. Without this,
+  ///   `"?` (optional quote) lets the engine start the match anywhere --
+  ///   including at the `P` inside `"oldPassword"` -- which would match
+  ///   `Password":"x"` on its own and strand the `"old` prefix outside the
+  ///   replacement (`replaceAllMapped` then emits corrupted output like
+  ///   `"old"Password":"[REDACTED]"`). `\b` between two word characters
+  ///   (the `d` of `old` and the `P` of `Password`) never matches, so a
+  ///   compound field like `oldPassword`/`newPassword` is correctly left
+  ///   untouched instead of being partially, incorrectly redacted.
   /// - The field name is matched case-insensitively (`"Password"`,
   ///   `"PASSWORD"`, ... all count) since we can't rely on the producer
   ///   always emitting the canonical camelCase spelling.
@@ -42,7 +52,7 @@ class AppLogger {
   ///   password containing `"`) doesn't terminate the match early and
   ///   leak the remainder of the value.
   static final RegExp _sensitiveJsonField = RegExp(
-    r'"?(password|refreshToken|accessToken)"?\s*:\s*"(?:[^"\\]|\\.)*"',
+    r'"?\b(password|refreshToken|accessToken)\b"?\s*:\s*"(?:[^"\\]|\\.)*"',
     caseSensitive: false,
   );
 

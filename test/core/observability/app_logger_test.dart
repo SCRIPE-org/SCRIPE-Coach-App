@@ -39,4 +39,17 @@ void main() {
     const line = 'GET /api/v1/players 200 in 42ms';
     expect(AppLogger.redact(line), line);
   });
+
+  // Regression: a compound field name like "oldPassword" is a common
+  // password-change payload key. Without a word boundary before the
+  // alternation, the optional leading quote let the match start mid-word
+  // (at the "P" of "Password"), stranding "old outside the replacement
+  // and corrupting the output (e.g. `"old"Password":"[REDACTED]"`).
+  // Correct behavior: since "oldPassword" isn't one of the three literal
+  // field names this utility targets, it must be left completely
+  // untouched -- not redacted, and definitely not corrupted.
+  test('leaves compound field names like oldPassword untouched', () {
+    const line = '"oldPassword":"secret"';
+    expect(AppLogger.redact(line), line);
+  });
 }
