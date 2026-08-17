@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:scripe_coach/core/db/app_database.dart';
@@ -172,6 +174,116 @@ void main() {
         () => syncService.pushBatch(any()),
       ]);
     });
+  });
+
+  group('unexpected exceptions (robustness, not the P0 boundary itself)', () {
+    test(
+      'isSessionValid() throwing does not propagate out of drain()',
+      () async {
+        final ops = [op('op-1', 1)];
+        when(
+          () => outboxRepository.pending(),
+        ).thenAnswer((_) => Stream.value(ops));
+        when(
+          () => syncService.isSessionValid(),
+        ).thenThrow(const SocketException('no route to host'));
+
+        final connectivityBloc = onlineBloc();
+        final worker = OutboxWorker(
+          outboxRepository: outboxRepository,
+          syncService: syncService,
+          connectivityBloc: connectivityBloc,
+        );
+        addTearDown(() async {
+          await worker.dispose();
+          await connectivityBloc.close();
+        });
+
+        // The important assertion is simply that this does not throw --
+        // await'ing a Future that rejected without a catch would fail this
+        // test with the propagated exception.
+        await worker.drain();
+
+        // The P0 gate holds even under this failure mode: a thrown
+        // isSessionValid() still results in zero pushBatch calls, same as
+        // an isSessionValid() that resolves to false.
+        verifyNever(() => syncService.pushBatch(any()));
+      },
+    );
+
+    test(
+      'pushBatch() throwing does not propagate out of drain(), and does not '
+      'mark the batch done or bump its attempt count',
+      () async {
+        final ops = [op('op-1', 1)];
+        when(
+          () => outboxRepository.pending(),
+        ).thenAnswer((_) => Stream.value(ops));
+        when(
+          () => syncService.pushBatch(any()),
+        ).thenThrow(const SocketException('connection reset'));
+
+        final connectivityBloc = onlineBloc();
+        final worker = OutboxWorker(
+          outboxRepository: outboxRepository,
+          syncService: syncService,
+          connectivityBloc: connectivityBloc,
+        );
+        addTearDown(() async {
+          await worker.dispose();
+          await connectivityBloc.close();
+        });
+
+        await worker.drain();
+
+        verifyNever(() => outboxRepository.markDone(any()));
+        verifyNever(() => outboxRepository.bumpAttempt(any()));
+      },
+    );
+
+    test(
+      'a drain that threw does not wedge the worker -- a later drain once '
+      'the dependency recovers still pushes normally',
+      () async {
+        final ops = [op('op-1', 1)];
+        when(
+          () => outboxRepository.pending(),
+        ).thenAnswer((_) => Stream.value(ops));
+
+        final connectivityBloc = onlineBloc();
+        final worker = OutboxWorker(
+          outboxRepository: outboxRepository,
+          syncService: syncService,
+          connectivityBloc: connectivityBloc,
+        );
+        addTearDown(() async {
+          await worker.dispose();
+          await connectivityBloc.close();
+        });
+
+        // First drain: the dependency is unhealthy and throws.
+        when(
+          () => syncService.isSessionValid(),
+        ).thenThrow(const SocketException('transient'));
+        await worker.drain();
+        verifyNever(() => syncService.pushBatch(any()));
+
+        // Second drain: the dependency has recovered. The earlier
+        // exception must not have left the worker (e.g. its `_draining`
+        // guard) stuck -- this drain should behave like any other
+        // successful one.
+        when(
+          () => syncService.isSessionValid(),
+        ).thenAnswer((_) async => true);
+        when(
+          () => syncService.pushBatch(any()),
+        ).thenAnswer((_) async => const Success(null));
+        await worker.drain();
+
+        verify(() => syncService.pushBatch(any())).called(1);
+        verify(() => outboxRepository.markDone('op-1')).called(1);
+      },
+    );
   });
 
   group('offline', () {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:scripe_coach/core/errors/result.dart';
+import 'package:scripe_coach/core/observability/app_logger.dart';
 import 'package:scripe_coach/core/sync/connectivity_bloc.dart';
 import 'package:scripe_coach/core/sync/outbox_repository.dart';
 import 'package:scripe_coach/core/sync/sync_service.dart';
@@ -34,7 +35,12 @@ import 'package:scripe_coach/core/sync/sync_service.dart';
 /// never cached across attempts -- a device whose session was revoked since
 /// the last successful push must stop pushing on the very next attempt, not
 /// eventually. See CLAUDE.md's P0 Security Stop Rule ("revoked device
-/// syncing").
+/// syncing"). The catch-all in [_drainLocked] (added to close a robustness
+/// gap -- see that method's doc comment) wraps this ordering; it does not
+/// change it: the `try` block still runs the session check strictly before
+/// the push, the catch only reacts to an unexpected throw from either call
+/// (or anything else in the block), never to the *result* of a completed
+/// check.
 class OutboxWorker {
   // Initializing formals with private field names -- same pattern as
   // `MutationCommand`'s constructor (see that class's doc comment): Dart
@@ -105,33 +111,61 @@ class OutboxWorker {
   /// 4. Push the batch, then mark every op in it `done` on [Success] or
   ///    bump every op's attempt count on [Failure] (backoff signal for the
   ///    next attempt -- see [OutboxRepository.bumpAttempt]'s doc comment).
+  ///
+  /// The whole sequence runs inside a `try`/`catch`: [SyncService] is an
+  /// interface, and nothing stops a real implementation (the HTTP one
+  /// lands in Phase 2D) from throwing directly -- a raw `SocketException`
+  /// or `DioException` instead of resolving to `Result.Failure` -- rather
+  /// than honoring the documented "report failure as a value" contract.
+  /// [drain] is invoked as `unawaited(drain())` from the constructor's
+  /// connectivity listener, so an uncaught throw reaching that far would
+  /// become an unhandled async/zone error instead of a normal rejected
+  /// `Future` some caller could catch -- a production robustness gap, even
+  /// though it is not itself a security issue (nothing gets pushed
+  /// incorrectly; it simply fails closed). The catch logs and swallows,
+  /// leaving the batch untouched (neither marked done nor bumped) so the
+  /// next drain attempt -- the next connectivity transition or manual
+  /// [drain] call -- tries again from a clean slate, including its own
+  /// fresh [SyncService.isSessionValid] check.
   Future<void> _drainLocked() async {
-    if (_connectivityBloc.state is! Online) return;
+    try {
+      if (_connectivityBloc.state is! Online) return;
 
-    final ops = await _outboxRepository.pending().first;
-    if (ops.isEmpty) return;
+      final ops = await _outboxRepository.pending().first;
+      if (ops.isEmpty) return;
 
-    final batch = [...ops]
-      ..sort((a, b) => a.clientSequence.compareTo(b.clientSequence));
+      final batch = [...ops]
+        ..sort((a, b) => a.clientSequence.compareTo(b.clientSequence));
 
-    final sessionValid = await _syncService.isSessionValid();
-    if (!sessionValid) {
-      // Hard stop: revoked device. No pushBatch call, no outbox side
-      // effects -- the batch is simply left pending for a future attempt
-      // made after the user re-authenticates.
-      return;
-    }
-
-    final result = await _syncService.pushBatch(batch);
-    final pushed = result.fold(onSuccess: (_) => true, onFailure: (_) => false);
-    if (pushed) {
-      for (final entry in batch) {
-        await _outboxRepository.markDone(entry.id);
+      final sessionValid = await _syncService.isSessionValid();
+      if (!sessionValid) {
+        // Hard stop: revoked device. No pushBatch call, no outbox side
+        // effects -- the batch is simply left pending for a future
+        // attempt made after the user re-authenticates.
+        return;
       }
-    } else {
-      for (final entry in batch) {
-        await _outboxRepository.bumpAttempt(entry.id);
+
+      final result = await _syncService.pushBatch(batch);
+      final pushed = result.fold(
+        onSuccess: (_) => true,
+        onFailure: (_) => false,
+      );
+      if (pushed) {
+        for (final entry in batch) {
+          await _outboxRepository.markDone(entry.id);
+        }
+      } else {
+        for (final entry in batch) {
+          await _outboxRepository.bumpAttempt(entry.id);
+        }
       }
+    } catch (error, stackTrace) {
+      // Deliberately broad: this is the worker's outermost boundary, and
+      // any exception escaping it becomes an unhandled zone error (see
+      // this method's doc comment). `AppLogger` is stateless/`const` and
+      // already redacts secrets and no-ops in release builds, so logging
+      // here needs no injected dependency and no wiring.
+      const AppLogger().error(error, stackTrace);
     }
   }
 
