@@ -6,7 +6,11 @@ plugins {
 
 android {
     namespace = "com.scripe.coach"
-    compileSdk = flutter.compileSdkVersion
+    // Flutter's own compileSdkVersion default resolves too low for
+    // flutter_secure_storage's current Android SDK requirement (37). Pinned
+    // explicitly rather than left on the Flutter-managed default; bump this
+    // number, not flutter.compileSdkVersion, when a future plugin needs more.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
