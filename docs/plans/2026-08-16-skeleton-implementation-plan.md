@@ -422,18 +422,20 @@ test('refresh failure clears session and signals expiry once', () async {
 - [ ] **Step 1:** Read `SCRIPE-Backend/src/Host/API/Controllers/Auth/UserAuthController.cs` + its request/response DTOs; record exact routes in a comment block; write serialization round-trip test from a captured-shape JSON fixture.
 - [ ] **Step 2: Implement + build_runner.** Tests green → commit `feat: auth api and dtos matching identity contract`.
 
-### Task 14: AuthBloc (6-branch state machine)
+### Task 14: AuthBloc (5-state, backend-verified)
+
+**Corrected 2026-08-17** — see design spec §7.2 and plan Deviations. The original "6-branch" premise (2FA, workspace selection, must-change-password, subscription grace, locked, authenticated) was based on the Identity module's *admin* flow. Task 13 traced the real coach contract and confirmed: `mustChangePassword`/`subscriptionStatus`/`requiresWorkspaceSelection` are admin-only (zero coach-side assignment sites anywhere in the backend); `isLocked`/`isDisabled` don't exist as response fields. A coach login/2FA failure arrives as a 401/422 with an `errorCode`, not as a distinct response shape — it's an error on `Unauthenticated`/`Requires2FA`, not a separate state.
 
 **Files:**
 - Create: `lib/core/auth/auth_bloc.dart`, `auth_event.dart`, `auth_state.dart`, `lib/core/auth/safe_bloc.dart`
 - Test: `test/core/auth/auth_bloc_test.dart`
 
 **Interfaces:**
-- Consumes: `AuthApi`, `TokenVault`, `PurgeService`.
-- Produces: `SafeBloc<E, S> extends Bloc<E, S>` (guards emit-after-close). Events: `AppStarted, LoginSubmitted(email, password), TwoFactorSubmitted(code), WorkspaceSelected(id), PasswordChangeSubmitted(old, new), SessionExpired, SessionRevoked, LogoutRequested, AccountDeactivated`. States (sealed): `AuthUnknown, Unauthenticated({AppException? error}), Authenticating, Requires2FA, RequiresWorkspaceSelection(List<WorkspaceSummary>), MustChangePassword, SubscriptionGrace, AuthLocked, Authenticated`. Transformers: `droppable()` on `LoginSubmitted`. `AccountDeactivated` → `PurgeService.purge()` → `Unauthenticated`. `AppStarted`: vault session present → `Authenticated`, else `Unauthenticated`.
+- Consumes: `AuthApi` (Task 13 — `login(LoginRequest)`, `submit2fa(...)`, `logout(refreshToken)`; note the login field is `username`, not `email` — it accepts a username OR an email value server-side, but the DTO field name is `username`), `TokenVault`, `PurgeService`.
+- Produces: `SafeBloc<E, S> extends Bloc<E, S>` (guards emit-after-close). Events: `AppStarted, LoginSubmitted(username, password), TwoFactorSubmitted(code), SessionExpired, SessionRevoked, LogoutRequested, AccountDeactivated`. States (sealed): `AuthUnknown, Unauthenticated({AppException? error}), Authenticating, Requires2FA, Authenticated`. Transformers: `droppable()` on `LoginSubmitted`. `AccountDeactivated` → `PurgeService.purge()` → `Unauthenticated`. `SessionExpired`/`SessionRevoked` → clear session (already done by `RefreshInterceptor`, this event is the UI-side reaction) → `Unauthenticated`. `AppStarted`: vault session present → `Authenticated`, else `Unauthenticated`. A login/2FA call that throws any `AppException` (401 `AUTH_INVALID_CREDENTIALS`/`AUTH_ACCOUNT_LOCKED`/`AUTH_ACCOUNT_DEACTIVATED`, or 422 `2FA_INVALID_CODE`/`2FA_CODE_ALREADY_USED`/`2FA_NOT_ENABLED`) lands back on `Unauthenticated(error: ...)` (from the login form) or re-emits `Requires2FA` with the error surfaced for inline display (your call which — a failed 2FA attempt should let the user retry the code without re-entering username/password, so prefer keeping them on the 2FA state with the error attached rather than bouncing to `Unauthenticated`; if `Requires2FA` needs an `error` field to carry this, add it).
 
-- [ ] **Step 1: bloc_test failing suite** — one test per branch: login→tokens→`Authenticated`; login→requires2fa→`Requires2FA`; →workspace list→`RequiresWorkspaceSelection`; →mustChangePassword; login failure 422→`Unauthenticated(error: ValidationException)`; `SessionExpired`→`Unauthenticated`; `AccountDeactivated`→ purge called + `Unauthenticated`; double `LoginSubmitted` while authenticating → single api call (droppable).
-- [ ] **Step 2: Implement.** Tests green → commit `feat: auth bloc six-branch state machine`.
+- [ ] **Step 1: bloc_test failing suite** — one test per real branch: login→tokens→`Authenticated`; login→`Requires2FA: true`→`Requires2FA`; login failure (401, `AUTH_INVALID_CREDENTIALS`)→`Unauthenticated(error: UnauthorizedException)`; login failure (401, `AUTH_ACCOUNT_LOCKED`)→`Unauthenticated(error: ...)` with that code preserved; 2FA failure (422, `2FA_INVALID_CODE`)→stays on `Requires2FA` (or equivalent) with error, not bounced to `Unauthenticated`; `SessionExpired`→`Unauthenticated`; `AccountDeactivated`→ purge called + `Unauthenticated`; double `LoginSubmitted` while authenticating → single api call (droppable).
+- [ ] **Step 2: Implement.** Tests green → commit `feat: auth bloc five-state backend-verified machine`.
 
 ---
 
@@ -498,9 +500,9 @@ test('refresh failure clears session and signals expiry once', () async {
 - Create: `lib/core/router/app_router.dart`, `lib/core/router/auth_redirect.dart`
 - Test: `test/core/router/auth_redirect_test.dart`
 
-**Interfaces:**
+**Interfaces (corrected 2026-08-17 — 5 real states, no workspace/change-password routes; see Task 14):**
 - Consumes: `AuthState` (Task 14).
-- Produces: pure function `String? authRedirect({required AuthState state, required String location})` mapping: `AuthUnknown→/splash`, `Unauthenticated→/login`, `Requires2FA→/login/2fa`, `RequiresWorkspaceSelection→/login/workspace`, `MustChangePassword→/login/change-password`, `AuthLocked→/locked`, `Authenticated` on any `/login*|/splash` → `/home`, else null. `appRouter(AuthBloc)` — GoRouter with `refreshListenable` bridging bloc stream, **single top-level `redirect` delegating to `authRedirect`, no per-route guards, no `onExit`** (flutter#189578). Routes: `/splash, /login, /login/2fa, /login/workspace, /login/change-password, /locked, /home (StatefulShellRoute: /home, /settings)`.
+- Produces: pure function `String? authRedirect({required AuthState state, required String location})` mapping: `AuthUnknown→/splash`, `Unauthenticated→/login`, `Requires2FA→/login/2fa`, `Authenticated` on any `/login*|/splash` → `/home`, else null. `appRouter(AuthBloc)` — GoRouter with `refreshListenable` bridging bloc stream, **single top-level `redirect` delegating to `authRedirect`, no per-route guards, no `onExit`** (flutter#189578). Routes: `/splash, /login, /login/2fa, /locked, /home (StatefulShellRoute: /home, /settings)`. (`/locked` is Task 17's local inactivity lock — a redirect driven by `InactivityService`, layered on top of an authenticated session, not part of `authRedirect`'s `AuthState` mapping; wire its own guard in Task 20's composition root or as a second, narrower redirect — your call, keep it separate from the `AuthState`-driven one above.)
 
 - [ ] **Step 1: Failing tests:** table-driven over every state×location pair above (pure function — no widget pumping needed).
 - [ ] **Step 2: Implement.** Tests green → commit `feat: single-authority auth redirect router`.
@@ -519,16 +521,18 @@ test('refresh failure clears session and signals expiry once', () async {
 
 ### Task 21: Screens — splash, login flow, locked
 
+**Corrected 2026-08-17** — dropped `workspace_selection_view.dart`/`change_password_view.dart` (no backend support for coaches, see Task 14/design spec §7.2). Four screens, not six.
+
 **Files:**
-- Create: `lib/features/auth/presentation/views/splash_view.dart`, `login_view.dart`, `two_factor_view.dart`, `workspace_selection_view.dart`, `change_password_view.dart`, `locked_view.dart` (+ each with `widgets/<name>_body.dart` per house convention)
+- Create: `lib/features/auth/presentation/views/splash_view.dart`, `login_view.dart`, `two_factor_view.dart`, `locked_view.dart` (+ each with `widgets/<name>_body.dart` per house convention)
 - Test: `test/features/auth/presentation/login_view_test.dart`
 
 **Interfaces:**
 - Consumes: `AuthBloc`, widget library, l10n. All visuals = plain `AppScaffold` + library widgets, `// REDESIGN-PENDING`.
-- Produces: Splash dispatches `AppStarted` (+ lease check → purge path when expired); Login form (email+password, `AppButton` submit → `LoginSubmitted`, 422 field errors inline via `ValidationException.fieldErrors`, generic errors via `AppBanner`); 2FA code form; workspace list (locked/disabled rows non-tappable with reason text); change-password form; locked view with re-auth button.
+- Produces: Splash dispatches `AppStarted` (+ lease check → purge path when expired); Login form (**`username`+password, not `email`+password** — the backend field is `username` and accepts a username or email value; `AppButton` submit → `LoginSubmitted`, error from `Unauthenticated(error: AppException)` rendered inline via a code→localized-message lookup — real login failures are 401 with an `errorCode` (`AUTH_INVALID_CREDENTIALS`/`AUTH_ACCOUNT_LOCKED`/`AUTH_ACCOUNT_DEACTIVATED`), not a 422 `ValidationException` with per-field errors, so don't build field-level error rendering for the login form specifically); 2FA code form (error from whatever state Task 14 lands on after a failed attempt — `2FA_INVALID_CODE`/`2FA_CODE_ALREADY_USED`/`2FA_NOT_ENABLED`, rendered the same way, user can retry the code without re-entering credentials); locked view with re-auth button (this is Task 17's local inactivity lock, not a backend-driven screen).
 
-- [ ] **Step 1: Failing widget test:** pump LoginView with mocked AuthBloc; enter values, tap submit → verify `LoginSubmitted` added; seed state `Unauthenticated(error: ValidationException({'email': ['required']}))` → inline error text visible.
-- [ ] **Step 2: Implement all six views.** Tests green → commit `feat: auth flow placeholder screens`.
+- [ ] **Step 1: Failing widget test:** pump LoginView with mocked AuthBloc; enter values, tap submit → verify `LoginSubmitted` added; seed state `Unauthenticated(error: UnauthorizedException(code: 'AUTH_INVALID_CREDENTIALS'))` → inline error text visible (localized from the code, not a raw backend string).
+- [ ] **Step 2: Implement all four views.** Tests green → commit `feat: auth flow placeholder screens`.
 
 ### Task 22: Home shell + settings + LocaleBloc/ThemeBloc
 
