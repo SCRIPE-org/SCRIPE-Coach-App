@@ -64,7 +64,7 @@ class ThemeBloc extends SafeBloc<ThemeEvent, ThemeState> {
 
   /// Reads whatever theme mode was persisted from an earlier session, or
   /// [fallback] if nothing has been saved yet (or the stored value is no
-  /// longer a recognized [ThemeMode] name). Mirrors [LocaleBloc
+  /// longer a recognized [ThemeMode] name). Mirrors [LocaleBloc]
   /// .readPersisted]'s contract and reason for existing -- the composition
   /// root awaits this before constructing the bloc so the first frame
   /// already renders in the persisted theme.
