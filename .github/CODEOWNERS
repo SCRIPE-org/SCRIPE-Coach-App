@@ -1,0 +1,9 @@
+# SCRIPE Coach Mobile App Code Ownership
+
+* @SCRIPE-org/mobile-leads
+
+/lib/ @SCRIPE-org/mobile-leads
+/android/ @SCRIPE-org/mobile-leads
+/ios/ @SCRIPE-org/mobile-leads
+/pubspec.yaml @SCRIPE-org/mobile-leads
+/.github/ @SCRIPE-org/devops-team

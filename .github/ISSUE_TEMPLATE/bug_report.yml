@@ -1,0 +1,32 @@
+name: "🐛 Coach App Bug Report"
+description: Report a bug in the Flutter Coach mobile app.
+title: "[Mobile Bug]: "
+labels: ["mobile", "flutter", "bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System / Platform
+      options:
+        - Android
+        - iOS
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description of the Problem
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Flutter / Dart Logcat Output
+      render: shell
