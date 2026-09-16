@@ -1,0 +1,21 @@
+name: "💡 Coach App Feature Proposal"
+description: Propose a new mobile feature or coach workflow.
+title: "[Mobile Feat]: "
+labels: ["mobile", "enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Feature Description
+      description: What coaching feature should be added?
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Mobile Criteria
+      options:
+        - label: Offline-first compatibility considered (local SQLite sync queue).
+          required: true
+        - label: Responsive across both tablet and phone screens.
+          required: true
