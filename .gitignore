@@ -64,3 +64,4 @@ env/*.json
 *.key
 *.mobileprovision
 .env*
+.vscode/
