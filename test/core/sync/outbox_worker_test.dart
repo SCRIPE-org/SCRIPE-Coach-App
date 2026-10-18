@@ -294,6 +294,32 @@ void main() {
   });
 
   group('revoked session (P0: revoked-device syncing)', () {
+    test(
+      'the production no-op adapter leaves queued mutations pending',
+      () async {
+        final ops = [op('op-1', 1)];
+        when(() => outboxRepository.pending())
+            .thenAnswer((_) => Stream.value(ops));
+
+        final connectivityBloc = onlineBloc();
+        final worker = OutboxWorker(
+          outboxRepository: outboxRepository,
+          syncService: const NoopSyncService(),
+          connectivityBloc: connectivityBloc,
+        );
+        addTearDown(() async {
+          await worker.dispose();
+          await connectivityBloc.close();
+        });
+
+        await worker.drain();
+
+        verify(() => outboxRepository.pending()).called(1);
+        verifyNever(() => outboxRepository.markDone(any()));
+        verifyNever(() => outboxRepository.bumpAttempt(any()));
+      },
+    );
+
     test('isSessionValid() == false results in zero pushBatch calls, even '
         'though pending ops exist and connectivity is online', () async {
       final ops = [op('op-1', 1), op('op-2', 2)];
