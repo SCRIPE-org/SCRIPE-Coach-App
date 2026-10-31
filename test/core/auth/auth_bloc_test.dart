@@ -51,6 +51,8 @@ void main() {
       ),
     ).thenAnswer((_) async {});
     when(() => tokenVault.clearSession()).thenAnswer((_) async {});
+    when(() => offlineLease.renewWithDefaultHorizon(any()))
+        .thenAnswer((_) async {});
     // Every AppStarted branch that finds a session also consults the
     // offline lease now (Task 21's fix round) -- default to "active" so
     // only the tests that specifically care about lease expiry need to
@@ -198,14 +200,46 @@ void main() {
           bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
       expect: () => const [Authenticating(), Authenticated()],
       verify: (_) {
-        final captured = verify(
+        verifyInOrder([
+          () => offlineLease.renewWithDefaultHorizon(any()),
           () => tokenVault.saveSession(
-            accessToken: captureAny(named: 'accessToken'),
-            refreshToken: captureAny(named: 'refreshToken'),
-            accessExpiresAt: captureAny(named: 'accessExpiresAt'),
+            accessToken: 'fresh-access',
+            refreshToken: 'fresh-refresh',
+            accessExpiresAt: DateTime.utc(2027),
           ),
-        ).captured;
-        expect(captured, ['fresh-access', 'fresh-refresh', DateTime.utc(2027)]);
+        ]);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'does not persist or authenticate a session when the offline lease '
+      'cannot be persisted',
+      setUp: () {
+        when(() => authApi.login(any()))
+            .thenAnswer((_) async => tokenResponse());
+        when(() => offlineLease.renewWithDefaultHorizon(any())).thenThrow(
+          const StorageException(
+            code: 'storage_unavailable',
+            debugMessage: 'offline lease write failed',
+          ),
+        );
+      },
+      build: buildBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
+      expect: () => [
+        const Authenticating(),
+        isA<Unauthenticated>()
+            .having((state) => state.error, 'error', isA<StorageException>()),
+      ],
+      verify: (_) {
+        verifyNever(
+          () => tokenVault.saveSession(
+            accessToken: any(named: 'accessToken'),
+            refreshToken: any(named: 'refreshToken'),
+            accessExpiresAt: any(named: 'accessExpiresAt'),
+          ),
+        );
       },
     );
 

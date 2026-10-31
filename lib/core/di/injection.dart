@@ -381,27 +381,16 @@ Future<void> configureDependencies(
         },
       ),
       dispose: (service) => service.dispose(),
-    )
-    // --- Offline lease renewal (Task 17's forward note) ----------------
-    ..registerLazySingleton<_SessionLeaseRenewer>(
-      () => _SessionLeaseRenewer(
-        authBloc: getIt<AuthBloc>(),
-        lease: getIt<OfflineLease>(),
-        logger: logger,
-        crashReporter: getIt<CrashReporter>(),
-      ),
-      dispose: (renewer) => renewer.dispose(),
     );
 
   // Force-construct the registrations whose entire purpose *is* a live
   // subscription or timer. A lazy singleton nobody resolves never runs, and
   // "the outbox drains on reconnect" / "the app locks after 5 idle minutes"
-  // / "the offline lease is renewed at login" must not depend on some screen
-  // happening to ask for them later.
+  // must not depend on some screen happening to ask for them later. Offline
+  // lease renewal is awaited by AuthBloc before it persists a session.
   getIt<ConnectivityBloc>();
   getIt<OutboxWorker>();
   getIt<InactivityService>();
-  getIt<_SessionLeaseRenewer>();
 
   // `OutboxWorker`'s only automatic trigger is a *transition* to `Online` on
   // the connectivity bloc's stream. A cold start that is already online
@@ -453,70 +442,6 @@ BaseOptions _bareOptions(AppConfig config) => BaseOptions(
 /// offline.
 bool _isOnline(List<ConnectivityResult> results) =>
     results.any((result) => result != ConnectivityResult.none);
-
-/// Establishes the offline lease at session establishment -- Task 17's
-/// forward note.
-///
-/// ## Why this is not "renew on every `Authenticated`"
-///
-/// `OfflineLease.check()` reports "never renewed" as [LeaseStatus.active] by
-/// design, so that a fresh login does not immediately self-destruct before
-/// its first renew. That safety property only holds if a renew genuinely
-/// happens at session establishment, which is what this class guarantees --
-/// not deferred to "whenever the next sync happens".
-///
-/// But it must fire on session establishment *only*, and `AuthBloc` reaches
-/// [Authenticated] two different ways:
-///
-///   - `AppStarted` restoring a session from `TokenVault` at cold start
-///     (`AuthUnknown` -> `Authenticated`). **No server was contacted.**
-///   - a login or 2FA verify succeeding (`Authenticating` ->
-///     `Authenticated`). A server round trip demonstrably happened.
-///
-/// Renewing on the first would break the containment this lease exists to
-/// provide: an offline device could extend its own offline window
-/// indefinitely just by restarting the app, which is precisely the "no news
-/// is good news" assumption `OfflineLease`'s doc comment rejects. So the
-/// transition's *origin* is checked, and only a server-verified one renews.
-class _SessionLeaseRenewer {
-  _SessionLeaseRenewer({
-    required AuthBloc authBloc,
-    required this._lease,
-    required this._logger,
-    required this._crashReporter,
-  }) : _previous = authBloc.state {
-    _subscription = authBloc.stream.listen(_onAuthState);
-  }
-
-  final OfflineLease _lease;
-  final AppLogger _logger;
-  final CrashReporter _crashReporter;
-
-  AuthState _previous;
-  late final StreamSubscription<AuthState> _subscription;
-
-  Future<void> _onAuthState(AuthState next) async {
-    final serverVerified = _previous is Authenticating;
-    _previous = next;
-    if (next is! Authenticated || !serverVerified) return;
-
-    try {
-      await _lease.renewWithDefaultHorizon(DateTime.now());
-    } catch (error, stackTrace) {
-      // A lease that fails to persist leaves the device on the "never
-      // renewed" branch of `OfflineLease.check()` -- i.e. an unbounded
-      // offline window. Surfaced loudly rather than swallowed, but not
-      // fatal here: the real lease-issuing sync endpoint (Phase 2D) is
-      // where a failed renewal should be able to refuse the session.
-      _logger.error(error, stackTrace);
-      unawaited(
-        _crashReporter.report(error, stackTrace).catchError((Object _) {}),
-      );
-    }
-  }
-
-  void dispose() => unawaited(_subscription.cancel());
-}
 
 /// Debug-only request/response tracing.
 ///
