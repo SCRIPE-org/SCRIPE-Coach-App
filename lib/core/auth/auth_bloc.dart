@@ -131,37 +131,44 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     final session = await _tokenVault.readSession();
     if (session == null) {
       final outbox = _outboxRepository;
-      final quarantined = outbox == null
-          ? 0
-          : await outbox.countQuarantined(
-              ownerSubject: await _tokenVault.readLastSubject(),
-            );
-      emit(Unauthenticated(quarantinedCount: quarantined));
+      final lastSubject = await _tokenVault.readLastSubject();
+      if (outbox != null && lastSubject != null && lastSubject.isNotEmpty) {
+        await _ensureDatabaseOpen?.call();
+        final quarantined = await outbox.countQuarantined(
+          ownerSubject: lastSubject,
+        );
+        emit(Unauthenticated(quarantinedCount: quarantined));
+        return;
+      }
+      emit(const Unauthenticated());
       return;
     }
 
     final leaseStatus = await _offlineLease.check(DateTime.now());
     if (leaseStatus == LeaseStatus.expired) {
       final outbox = _outboxRepository;
-      final unsyncedCount = outbox == null ? 0 : await outbox.countUnsynced();
-      if (unsyncedCount > 0 && outbox != null) {
-        final subject =
-            TokenVault.extractSubjectFromJwt(session.accessToken) ??
-            await _tokenVault.readLastSubject();
-        final newlyQuarantined = await outbox.quarantinePending(
-          ownerSubject: subject,
-        );
-        final totalQuarantined = newlyQuarantined > 0
-            ? newlyQuarantined
-            : await outbox.countQuarantined(ownerSubject: subject);
-        await _tokenVault.clearSession();
-        emit(
-          Unauthenticated(
-            error: const UnauthorizedException(code: 'OFFLINE_LEASE_EXPIRED'),
-            quarantinedCount: totalQuarantined,
-          ),
-        );
-        return;
+      if (outbox != null) {
+        await _ensureDatabaseOpen?.call();
+        final unsyncedCount = await outbox.countUnsynced();
+        if (unsyncedCount > 0) {
+          final subject =
+              TokenVault.extractSubjectFromJwt(session.accessToken) ??
+              await _tokenVault.readLastSubject();
+          final newlyQuarantined = await outbox.quarantinePending(
+            ownerSubject: subject,
+          );
+          final totalQuarantined = newlyQuarantined > 0
+              ? newlyQuarantined
+              : await outbox.countQuarantined(ownerSubject: subject);
+          await _tokenVault.clearSession();
+          emit(
+            Unauthenticated(
+              error: const UnauthorizedException(code: 'OFFLINE_LEASE_EXPIRED'),
+              quarantinedCount: totalQuarantined,
+            ),
+          );
+          return;
+        }
       }
 
       await _purgeService.purge();
@@ -419,6 +426,18 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     bool mustChangePasswordFlag = false,
     bool requireMfaEnrollmentFlag = false,
   }) async {
+    // Isolate shared-device local storage BEFORE persisting a new account's
+    // tokens or opening the database: if a prior coach left a preserved DB
+    // behind (logout or quarantined mutations), a different (or unidentifiable)
+    // incoming subject must crypto-shred the previous account's data first.
+    final previousSubject = await _tokenVault.readLastSubject();
+    final incomingSubject = TokenVault.extractSubjectFromJwt(accessToken);
+    if (previousSubject != null &&
+        previousSubject.isNotEmpty &&
+        incomingSubject != previousSubject) {
+      await _purgeService.purge();
+    }
+
     final claims = TokenVault.decodeJwtClaims(accessToken);
     final mustChangePassword =
         mustChangePasswordFlag || _claimIsTrue(claims, 'mcp');

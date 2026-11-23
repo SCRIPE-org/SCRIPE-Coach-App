@@ -180,13 +180,9 @@ class AuthApi {
         label: '2FA confirmation response',
       );
 
-  /// `POST /auth/user/logout` (`UserAuthController.cs`), requires an
-  /// authenticated request (`[Authorize]`) -- `AuthInterceptor` stamps the
-  /// bearer token from whatever session is currently in the vault. Body is
-  /// `RefreshTokenRequest` (`RefreshTokenRequest.cs`: `record
-  /// RefreshTokenRequest([Required] string RefreshToken)`); the backend
-  /// revokes that specific refresh token server-side and always answers
-  /// `204 No Content`.
+  /// `POST /auth/user/logout` (`UserAuthController.cs`, `[AllowAnonymous]`) --
+  /// revokes the caller's refresh token server-side (`RefreshTokenRequest`)
+  /// and always answers `204 No Content`. Works even after access token expiry.
   Future<void> logout(String refreshToken) async {
     try {
       await _apiClient.dio.post<void>(

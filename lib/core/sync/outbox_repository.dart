@@ -186,18 +186,20 @@ class OutboxRepository {
     return rows.length;
   }
 
-  /// Returns the count of quarantined entries (optionally scoped to
-  /// [ownerSubject] or unowned legacy entries when [ownerSubject] is passed).
+  /// Returns the count of quarantined entries strictly matching [ownerSubject].
+  ///
+  /// Fails closed (`0`) when [ownerSubject] is null/empty or when the database
+  /// is closed, preventing unowned or cross-account entries from being surfaced.
   Future<int> countQuarantined({String? ownerSubject}) async {
+    if (ownerSubject == null || ownerSubject.isEmpty) return 0;
     final db = _openDbOrNull;
     if (db == null) return 0;
     final query = db.select(db.outboxEntries)
-      ..where((t) {
-        final isQuarantined = t.status.equals(OutboxStatus.quarantined);
-        if (ownerSubject == null) return isQuarantined;
-        return isQuarantined &
-            (t.ownerSubject.equals(ownerSubject) | t.ownerSubject.isNull());
-      });
+      ..where(
+        (t) =>
+            t.status.equals(OutboxStatus.quarantined) &
+            t.ownerSubject.equals(ownerSubject),
+      );
     return (await query.get()).length;
   }
 
@@ -238,34 +240,29 @@ class OutboxRepository {
     });
   }
 
-  /// Restores `'quarantined'` entries owned by [ownerSubject] (or legacy
-  /// unowned entries if [ownerSubject] matches) back to `'pending'` so the
-  /// sync worker resumes draining them FIFO after re-authentication.
+  /// Restores `'quarantined'` entries strictly owned by [ownerSubject] back to
+  /// `'pending'` so the sync worker resumes draining them FIFO after
+  /// re-authentication. Fails closed (`0`) when [ownerSubject] is null/empty.
   Future<int> restoreQuarantined({String? ownerSubject}) async {
+    if (ownerSubject == null || ownerSubject.isEmpty) return 0;
     final db = _openDbOrNull;
     if (db == null) return 0;
 
     return db.transaction(() async {
       final rows =
-          await (db.select(db.outboxEntries)..where((t) {
-                final isQuarantined = t.status.equals(OutboxStatus.quarantined);
-                if (ownerSubject == null) return isQuarantined;
-                return isQuarantined &
-                    (t.ownerSubject.equals(ownerSubject) |
-                        t.ownerSubject.isNull());
-              }))
+          await (db.select(db.outboxEntries)..where(
+                (t) =>
+                    t.status.equals(OutboxStatus.quarantined) &
+                    t.ownerSubject.equals(ownerSubject),
+              ))
               .get();
       if (rows.isEmpty) return 0;
 
       for (final row in rows) {
-        await (db.update(
-          db.outboxEntries,
-        )..where((t) => t.id.equals(row.id))).write(
-          OutboxEntriesCompanion(
-            status: const Value(OutboxStatus.pending),
-            ownerSubject: Value(row.ownerSubject ?? ownerSubject),
-          ),
-        );
+        await (db.update(db.outboxEntries)..where((t) => t.id.equals(row.id)))
+            .write(
+              const OutboxEntriesCompanion(status: Value(OutboxStatus.pending)),
+            );
       }
       return rows.length;
     });

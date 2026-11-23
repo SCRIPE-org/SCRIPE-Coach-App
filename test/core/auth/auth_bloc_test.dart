@@ -765,6 +765,7 @@ void main() {
       ensureDbOpenCalls = 0;
       sessionRestoredCalls = 0;
       when(() => tokenVault.readLastSubject()).thenAnswer((_) async => 'coach-1');
+      when(() => purgeService.purge()).thenAnswer((_) async => true);
       when(() => outboxRepository.countUnsynced()).thenAnswer((_) async => 0);
       when(() => outboxRepository.countQuarantined(ownerSubject: any(named: 'ownerSubject')))
           .thenAnswer((_) async => 0);
@@ -840,8 +841,13 @@ void main() {
       're-authenticating after purge/revocation calls ensureDatabaseOpen, '
       'restores quarantined edits for the owning coach, and triggers sync drain',
       setUp: () {
-        when(() => authApi.login(any()))
-            .thenAnswer((_) async => tokenResponse());
+        when(() => authApi.login(any())).thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: _jwtWithClaims({'sub': 'coach-1'}),
+            refreshToken: 'fresh-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
         when(() => outboxRepository.restoreQuarantined(ownerSubject: 'coach-1'))
             .thenAnswer((_) async => 3);
       },
@@ -850,10 +856,148 @@ void main() {
           bloc.add(const LoginSubmitted(username: 'coach-1', password: 'pw')),
       expect: () => const [Authenticating(), Authenticated()],
       verify: (_) {
+        verifyNever(() => purgeService.purge());
         expect(ensureDbOpenCalls, 1);
         expect(sessionRestoredCalls, 1);
         verify(() => outboxRepository.restoreQuarantined(ownerSubject: 'coach-1'))
             .called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'cross-account login (Coach B after Coach A) purges Coach A local DB '
+      'BEFORE saving Coach B tokens or opening DB',
+      setUp: () {
+        when(() => authApi.login(any())).thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: _jwtWithClaims({'sub': 'coach-2'}),
+            refreshToken: 'coach2-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+      },
+      build: buildHardenedBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach-2', password: 'pw')),
+      expect: () => const [Authenticating(), Authenticated()],
+      verify: (_) {
+        verifyInOrder([
+          () => purgeService.purge(),
+          () => tokenVault.saveSession(
+            accessToken: any(named: 'accessToken'),
+            refreshToken: 'coach2-refresh',
+            accessExpiresAt: any(named: 'accessExpiresAt'),
+          ),
+        ]);
+        expect(ensureDbOpenCalls, 1);
+        verify(() => outboxRepository.restoreQuarantined(ownerSubject: 'coach-2'))
+            .called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'cross-account login entering MustChangePassword (mcp=true) purges '
+      'prior coach DB BEFORE saving restricted tokens',
+      setUp: () {
+        when(() => authApi.login(any())).thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: _jwtWithClaims({'sub': 'coach-2', 'mcp': 'true'}),
+            refreshToken: 'coach2-mcp-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+            mustChangePassword: true,
+          ),
+        );
+      },
+      build: buildHardenedBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach-2', password: 'pw')),
+      expect: () => const [Authenticating(), MustChangePassword()],
+      verify: (_) {
+        verifyInOrder([
+          () => purgeService.purge(),
+          () => tokenVault.saveSession(
+            accessToken: any(named: 'accessToken'),
+            refreshToken: 'coach2-mcp-refresh',
+            accessExpiresAt: any(named: 'accessExpiresAt'),
+          ),
+        ]);
+        expect(ensureDbOpenCalls, 0);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'cross-account login entering RequiresMfaEnrollment (mfa_enroll=true) '
+      'purges prior coach DB BEFORE saving restricted tokens',
+      setUp: () {
+        when(() => authApi.login(any())).thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: _jwtWithClaims({
+              'sub': 'coach-2',
+              'mfa_enroll': 'true',
+            }),
+            refreshToken: 'coach2-mfa-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+            requireMfaEnrollment: true,
+          ),
+        );
+      },
+      build: buildHardenedBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach-2', password: 'pw')),
+      expect: () => const [Authenticating(), RequiresMfaEnrollment()],
+      verify: (_) {
+        verifyInOrder([
+          () => purgeService.purge(),
+          () => tokenVault.saveSession(
+            accessToken: any(named: 'accessToken'),
+            refreshToken: 'coach2-mfa-refresh',
+            accessExpiresAt: any(named: 'accessExpiresAt'),
+          ),
+        ]);
+        expect(ensureDbOpenCalls, 0);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'AppStarted with no active session and stored lastSubject opens DB '
+      'before reading quarantined count',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer((_) async => null);
+        when(() => outboxRepository.countQuarantined(ownerSubject: 'coach-1'))
+            .thenAnswer((_) async => 4);
+      },
+      build: buildHardenedBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      expect: () => const [Unauthenticated(quarantinedCount: 4)],
+      verify: (_) {
+        expect(ensureDbOpenCalls, 1);
+        verify(() => outboxRepository.countQuarantined(ownerSubject: 'coach-1'))
+            .called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'AppStarted with expired offline lease opens DB before checking '
+      'countUnsynced',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: _jwtWithClaims({'sub': 'coach-1'}),
+            refreshToken: 'r',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+        when(() => offlineLease.check(any()))
+            .thenAnswer((_) async => LeaseStatus.expired);
+        when(() => outboxRepository.countUnsynced()).thenAnswer((_) async => 0);
+      },
+      build: buildHardenedBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      expect: () => const [Unauthenticated()],
+      verify: (_) {
+        expect(ensureDbOpenCalls, 1);
+        verify(() => outboxRepository.countUnsynced()).called(1);
+        verify(() => purgeService.purge()).called(1);
       },
     );
   });

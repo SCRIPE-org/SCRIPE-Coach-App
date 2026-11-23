@@ -108,4 +108,50 @@ void main() {
       expect(await repository.countUnsynced(), 0);
     },
   );
+
+  test(
+    'countQuarantined and restoreQuarantined fail closed for null/empty '
+    'ownerSubject and never expose or replay unowned (null owner) rows',
+    () async {
+      await db.transaction(() async {
+        await repository.enqueueInTransaction(
+          db,
+          const OutboxOp(
+            operationId: 'unowned-op-1',
+            entity: 'attendance',
+            payload: {'player': 'p1'},
+          ),
+        );
+        await repository.enqueueInTransaction(
+          db,
+          const OutboxOp(
+            operationId: 'coach-a-op-3',
+            entity: 'attendance',
+            payload: {'player': 'p2'},
+            ownerSubject: 'coach-a',
+          ),
+        );
+      });
+
+      final quarantined = await repository.quarantinePending();
+      expect(quarantined, 2);
+
+      // Fail closed on null or empty ownerSubject (never aggregates across accounts).
+      expect(await repository.countQuarantined(ownerSubject: null), 0);
+      expect(await repository.countQuarantined(ownerSubject: ''), 0);
+      expect(await repository.restoreQuarantined(ownerSubject: null), 0);
+      expect(await repository.restoreQuarantined(ownerSubject: ''), 0);
+
+      // Coach B cannot count or restore either unowned (null) rows or Coach A rows.
+      expect(await repository.countQuarantined(ownerSubject: 'coach-b'), 0);
+      expect(await repository.restoreQuarantined(ownerSubject: 'coach-b'), 0);
+      expect(await repository.pending().first, isEmpty);
+
+      // Coach A sees and restores ONLY their own explicitly owned row; unowned row stays quarantined.
+      expect(await repository.countQuarantined(ownerSubject: 'coach-a'), 1);
+      expect(await repository.restoreQuarantined(ownerSubject: 'coach-a'), 1);
+      final pendingRows = await repository.pending().first;
+      expect(pendingRows.map((e) => e.id).toList(), ['coach-a-op-3']);
+    },
+  );
 }
