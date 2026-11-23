@@ -198,5 +198,40 @@
   },
 
   "playersCount": "{count, plural, zero{no players} one{{count} player} two{{count} players} few{{count} players} many{{count} players} other{{count} players}}",
-  "@playersCount": { "placeholders": { "count": { "type": "num" } } }
+  "@playersCount": { "placeholders": { "count": { "type": "num" } } },
+
+  "errorPasswordMismatch": "Passwords do not match.",
+  "@errorPasswordMismatch": {
+    "description": "Validation error shown when the new password and confirmation do not match."
+  },
+
+  "errorPasswordPolicyNotMet": "Password does not meet the security requirements.",
+  "@errorPasswordPolicyNotMet": {
+    "description": "Validation error shown when a candidate password fails dynamic backend policy checks."
+  },
+
+  "errorOtpInvalidOrExpired": "Verification code is invalid or expired.",
+  "@errorOtpInvalidOrExpired": {
+    "description": "Error shown when a password-reset or verification OTP is invalid or expired."
+  },
+
+  "errorMustChangePassword": "You must update your password before continuing.",
+  "@errorMustChangePassword": {
+    "description": "Notice shown when a restricted session requires forced password rotation (mcp=true)."
+  },
+
+  "errorMfaEnrollmentRequired": "Two-factor authentication setup is required before continuing.",
+  "@errorMfaEnrollmentRequired": {
+    "description": "Notice shown when a restricted session requires mandatory 2FA enrollment (mfa_enroll=true)."
+  },
+
+  "onboardingForceChangeTitle": "Password Update Required",
+  "@onboardingForceChangeTitle": {
+    "description": "Title for the forced password rotation onboarding gate."
+  },
+
+  "onboardingMfaEnrollTitle": "Two-Factor Setup Required",
+  "@onboardingMfaEnrollTitle": {
+    "description": "Title for the mandatory 2FA enrollment onboarding gate."
+  }
 }

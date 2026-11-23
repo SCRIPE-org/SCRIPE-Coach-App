@@ -39,5 +39,12 @@
   "settingsThemeDark": "داكن",
   "settingsAbout": "حول التطبيق",
   "settingsVersion": "الإصدار {version}",
-  "playersCount": "{count, plural, zero{لا لاعبين} one{لاعب واحد} two{لاعبان} few{{count} لاعبين} many{{count} لاعبًا} other{{count} لاعب}}"
+  "playersCount": "{count, plural, zero{لا لاعبين} one{لاعب واحد} two{لاعبان} few{{count} لاعبين} many{{count} لاعبًا} other{{count} لاعب}}",
+  "errorPasswordMismatch": "كلمات المرور غير متطابقة.",
+  "errorPasswordPolicyNotMet": "كلمة المرور لا تستوفي متطلبات الأمان.",
+  "errorOtpInvalidOrExpired": "رمز التحقق غير صالح أو منتهي الصلاحية.",
+  "errorMustChangePassword": "يجب تحديث كلمة المرور قبل المتابعة.",
+  "errorMfaEnrollmentRequired": "مطلوب إعداد التحقق بخطوتين قبل المتابعة.",
+  "onboardingForceChangeTitle": "مطلوب تحديث كلمة المرور",
+  "onboardingMfaEnrollTitle": "مطلوب إعداد التحقق بخطوتين"
 }

@@ -32,6 +32,11 @@ String authErrorMessage(AppLocalizations l10n, AppException error) {
     '2FA_NOT_ENABLED' => l10n.errorTwoFactorNotEnabled,
     'SESSION_REVOKED' => l10n.errorSessionRevoked,
     'OFFLINE_LEASE_EXPIRED' => l10n.errorOfflineLeaseExpired,
+    'PASSWORD_MISMATCH' => l10n.errorPasswordMismatch,
+    'PASSWORD_POLICY_NOT_MET' => l10n.errorPasswordPolicyNotMet,
+    'OTP_INVALID_OR_EXPIRED' => l10n.errorOtpInvalidOrExpired,
+    'MUST_CHANGE_PASSWORD' => l10n.errorMustChangePassword,
+    'MFA_ENROLLMENT_REQUIRED' => l10n.errorMfaEnrollmentRequired,
     _ => _fallbackMessage(l10n, error),
   };
 }

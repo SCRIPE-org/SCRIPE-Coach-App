@@ -164,4 +164,28 @@ class AppLocalizationsAr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get errorPasswordMismatch => 'كلمات المرور غير متطابقة.';
+
+  @override
+  String get errorPasswordPolicyNotMet =>
+      'كلمة المرور لا تستوفي متطلبات الأمان.';
+
+  @override
+  String get errorOtpInvalidOrExpired =>
+      'رمز التحقق غير صالح أو منتهي الصلاحية.';
+
+  @override
+  String get errorMustChangePassword => 'يجب تحديث كلمة المرور قبل المتابعة.';
+
+  @override
+  String get errorMfaEnrollmentRequired =>
+      'مطلوب إعداد التحقق بخطوتين قبل المتابعة.';
+
+  @override
+  String get onboardingForceChangeTitle => 'مطلوب تحديث كلمة المرور';
+
+  @override
+  String get onboardingMfaEnrollTitle => 'مطلوب إعداد التحقق بخطوتين';
 }

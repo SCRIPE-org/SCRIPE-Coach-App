@@ -4,16 +4,20 @@ import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/router/auth_redirect.dart';
 
 /// Table-driven coverage of [authRedirect] over every real [AuthState]
-/// branch (all 5 -- see `AuthState`'s doc comment: sealed, exhaustive) times
+/// branch (all 7 -- see `AuthState`'s doc comment: sealed, exhaustive) times
 /// every route the app declares. Pure function, no widget pumping needed.
 void main() {
   const allLocations = [
     splashPath,
     loginPath,
     login2faPath,
+    forgotPasswordPath,
+    forceChangePasswordPath,
+    mfaEnrollPath,
     lockedPath,
     homePath,
     settingsPath,
+    changePasswordPath,
   ];
 
   group('AuthUnknown -- always /splash except when already there', () {
@@ -28,14 +32,16 @@ void main() {
     }
   });
 
-  group('Unauthenticated -- always /login except when already there', () {
+  group('Unauthenticated -- allows /login and /login/forgot-password; '
+      'redirects everything else to /login', () {
     for (final location in allLocations) {
+      final allowed = location == loginPath || location == forgotPasswordPath;
       test('at $location (no error)', () {
         final result = authRedirect(
           state: const Unauthenticated(),
           location: location,
         );
-        expect(result, location == loginPath ? isNull : loginPath);
+        expect(result, allowed ? isNull : loginPath);
       });
 
       test('at $location (with error) -- error does not change routing', () {
@@ -45,7 +51,7 @@ void main() {
           ),
           location: location,
         );
-        expect(result, location == loginPath ? isNull : loginPath);
+        expect(result, allowed ? isNull : loginPath);
       });
     }
   });
@@ -94,9 +100,13 @@ void main() {
       splashPath: homePath,
       loginPath: homePath,
       login2faPath: homePath,
+      forgotPasswordPath: homePath,
+      forceChangePasswordPath: homePath,
+      mfaEnrollPath: homePath,
       lockedPath: null,
       homePath: null,
       settingsPath: null,
+      changePasswordPath: null,
     };
 
     for (final location in allLocations) {
@@ -116,5 +126,34 @@ void main() {
       );
       expect(result, homePath);
     });
+  });
+
+  group('MustChangePassword -- isolated to /login/force-change-password', () {
+    for (final location in allLocations) {
+      test('at $location', () {
+        final result = authRedirect(
+          state: const MustChangePassword(),
+          location: location,
+        );
+        expect(
+          result,
+          location == forceChangePasswordPath
+              ? isNull
+              : forceChangePasswordPath,
+        );
+      });
+    }
+  });
+
+  group('RequiresMfaEnrollment -- isolated to /login/mfa-enroll', () {
+    for (final location in allLocations) {
+      test('at $location', () {
+        final result = authRedirect(
+          state: const RequiresMfaEnrollment(),
+          location: location,
+        );
+        expect(result, location == mfaEnrollPath ? isNull : mfaEnrollPath);
+      });
+    }
   });
 }

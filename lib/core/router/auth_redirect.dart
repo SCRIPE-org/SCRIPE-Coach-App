@@ -12,17 +12,21 @@ import 'package:scripe_coach/core/auth/auth_state.dart';
 const splashPath = '/splash';
 const loginPath = '/login';
 const login2faPath = '/login/2fa';
+const forgotPasswordPath = '/login/forgot-password';
+const forceChangePasswordPath = '/login/force-change-password';
+const mfaEnrollPath = '/login/mfa-enroll';
 const lockedPath = '/locked';
 const homePath = '/home';
 const settingsPath = '/settings';
+const changePasswordPath = '/settings/change-password';
 
 /// The single source of redirect authority for the app's router (used as
 /// `GoRouter`'s one top-level `redirect`, see `app_router.dart`). A pure
 /// function of "what auth state are we in" and "where are we trying to
 /// go" -- no `BuildContext`, no side effects, trivially table-testable.
 ///
-/// Mapping (exhaustive over all 5 [AuthState] branches -- the switch below
-/// has no `default`/wildcard arm on purpose, so adding a 6th branch to the
+/// Mapping (exhaustive over all 7 [AuthState] branches -- the switch below
+/// has no `default`/wildcard arm on purpose, so adding an 8th branch to the
 /// sealed [AuthState] is a compile error here until this table is updated
 /// too):
 ///
@@ -53,9 +57,15 @@ const settingsPath = '/settings';
 String? authRedirect({required AuthState state, required String location}) {
   return switch (state) {
     AuthUnknown() => location == splashPath ? null : splashPath,
-    Unauthenticated() => location == loginPath ? null : loginPath,
+    Unauthenticated() =>
+      (location == loginPath || location == forgotPasswordPath)
+          ? null
+          : loginPath,
     Authenticating() => null,
     Requires2FA() => location == login2faPath ? null : login2faPath,
+    MustChangePassword() =>
+      location == forceChangePasswordPath ? null : forceChangePasswordPath,
+    RequiresMfaEnrollment() => location == mfaEnrollPath ? null : mfaEnrollPath,
     Authenticated() =>
       location.startsWith(loginPath) || location == splashPath
           ? homePath

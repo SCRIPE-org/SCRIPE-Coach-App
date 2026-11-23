@@ -1,10 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
+import 'package:scripe_coach/core/auth/auth_event.dart';
 import 'package:scripe_coach/core/l10n/arb/app_localizations.dart';
 import 'package:scripe_coach/core/router/auth_redirect.dart';
+import 'package:scripe_coach/core/theme/scripe_tokens.dart';
+import 'package:scripe_coach/core/widgets/app_banner.dart';
+import 'package:scripe_coach/core/widgets/app_button.dart';
+import 'package:scripe_coach/core/widgets/app_scaffold.dart';
 import 'package:scripe_coach/features/auth/presentation/views/locked_view.dart';
 import 'package:scripe_coach/features/auth/presentation/views/login_view.dart';
 import 'package:scripe_coach/features/auth/presentation/views/splash_view.dart';
@@ -63,6 +69,18 @@ GoRouter appRouter(AuthBloc authBloc, {String? appVersion}) {
         builder: (context, state) => const TwoFactorView(),
       ),
       GoRoute(
+        path: forceChangePasswordPath,
+        builder: (context, state) => const _OnboardingGateTemplateView(
+          isMfaEnrollment: false,
+        ),
+      ),
+      GoRoute(
+        path: mfaEnrollPath,
+        builder: (context, state) => const _OnboardingGateTemplateView(
+          isMfaEnrollment: true,
+        ),
+      ),
+      GoRoute(
         path: lockedPath,
         builder: (context, state) => const LockedView(),
       ),
@@ -91,6 +109,50 @@ GoRouter appRouter(AuthBloc authBloc, {String? appVersion}) {
       ),
     ],
   );
+}
+
+// REDESIGN-PENDING
+//
+/// Lean template placeholder view for mandatory onboarding gates
+/// (`MustChangePassword` and `RequiresMfaEnrollment`), ensuring `GoRouter`
+/// always resolves an active route when `authRedirect` isolates restricted
+/// onboarding sessions until product UI screens are designed.
+class _OnboardingGateTemplateView extends StatelessWidget {
+  const _OnboardingGateTemplateView({required this.isMfaEnrollment});
+
+  final bool isMfaEnrollment;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = Theme.of(context).extension<ScripeTokens>()!;
+    final title = isMfaEnrollment
+        ? l10n.onboardingMfaEnrollTitle
+        : l10n.onboardingForceChangeTitle;
+    final message = isMfaEnrollment
+        ? l10n.errorMfaEnrollmentRequired
+        : l10n.errorMustChangePassword;
+    return AppScaffold(
+      title: title,
+      body: Padding(
+        padding: tokens.padL,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppBanner(message: message, variant: AppBannerVariant.info),
+            SizedBox(height: tokens.padL.top),
+            AppButton(
+              label: l10n.logout,
+              variant: AppButtonVariant.secondary,
+              onPressed: () =>
+                  context.read<AuthBloc>().add(const LogoutRequested()),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // REDESIGN-PENDING

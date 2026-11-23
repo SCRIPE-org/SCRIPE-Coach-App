@@ -292,6 +292,7 @@ Future<void> configureDependencies(
         outboxRepository: getIt<OutboxRepository>(),
         ensureDatabaseOpen: getIt<DatabaseManager>().ensureOpen,
         onSessionRestored: () => unawaited(getIt<OutboxWorker>().drain()),
+        tokenRefresher: getIt<AuthTokenRefresher>(),
       ),
       dispose: (bloc) => bloc.close(),
     );

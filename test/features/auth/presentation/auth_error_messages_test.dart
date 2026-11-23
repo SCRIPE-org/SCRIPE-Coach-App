@@ -92,6 +92,51 @@ void main() {
       const error = UnauthorizedException(code: 'OFFLINE_LEASE_EXPIRED');
       expect(authErrorMessage(l10n, error), l10n.errorOfflineLeaseExpired);
     });
+
+    testWidgets('password and onboarding codes resolve cleanly', (tester) async {
+      l10n = await pumpLocalizations(tester);
+      expect(
+        authErrorMessage(
+          l10n,
+          const ValidationException(fieldErrors: {}, code: 'PASSWORD_MISMATCH'),
+        ),
+        l10n.errorPasswordMismatch,
+      );
+      expect(
+        authErrorMessage(
+          l10n,
+          const ValidationException(
+            fieldErrors: {},
+            code: 'PASSWORD_POLICY_NOT_MET',
+          ),
+        ),
+        l10n.errorPasswordPolicyNotMet,
+      );
+      expect(
+        authErrorMessage(
+          l10n,
+          const ValidationException(
+            fieldErrors: {},
+            code: 'OTP_INVALID_OR_EXPIRED',
+          ),
+        ),
+        l10n.errorOtpInvalidOrExpired,
+      );
+      expect(
+        authErrorMessage(
+          l10n,
+          const ForbiddenException(code: 'MUST_CHANGE_PASSWORD'),
+        ),
+        l10n.errorMustChangePassword,
+      );
+      expect(
+        authErrorMessage(
+          l10n,
+          const ForbiddenException(code: 'MFA_ENROLLMENT_REQUIRED'),
+        ),
+        l10n.errorMfaEnrollmentRequired,
+      );
+    });
   });
 
   group(

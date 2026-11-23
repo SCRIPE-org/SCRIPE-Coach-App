@@ -331,6 +331,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, zero{no players} one{{count} player} two{{count} players} few{{count} players} many{{count} players} other{{count} players}}'**
   String playersCount(num count);
+
+  /// Validation error shown when the new password and confirmation do not match.
+  ///
+  /// In en, this message translates to:
+  /// **'Passwords do not match.'**
+  String get errorPasswordMismatch;
+
+  /// Validation error shown when a candidate password fails dynamic backend policy checks.
+  ///
+  /// In en, this message translates to:
+  /// **'Password does not meet the security requirements.'**
+  String get errorPasswordPolicyNotMet;
+
+  /// Error shown when a password-reset or verification OTP is invalid or expired.
+  ///
+  /// In en, this message translates to:
+  /// **'Verification code is invalid or expired.'**
+  String get errorOtpInvalidOrExpired;
+
+  /// Notice shown when a restricted session requires forced password rotation (mcp=true).
+  ///
+  /// In en, this message translates to:
+  /// **'You must update your password before continuing.'**
+  String get errorMustChangePassword;
+
+  /// Notice shown when a restricted session requires mandatory 2FA enrollment (mfa_enroll=true).
+  ///
+  /// In en, this message translates to:
+  /// **'Two-factor authentication setup is required before continuing.'**
+  String get errorMfaEnrollmentRequired;
+
+  /// Title for the forced password rotation onboarding gate.
+  ///
+  /// In en, this message translates to:
+  /// **'Password Update Required'**
+  String get onboardingForceChangeTitle;
+
+  /// Title for the mandatory 2FA enrollment onboarding gate.
+  ///
+  /// In en, this message translates to:
+  /// **'Two-Factor Setup Required'**
+  String get onboardingMfaEnrollTitle;
 }
 
 class _AppLocalizationsDelegate

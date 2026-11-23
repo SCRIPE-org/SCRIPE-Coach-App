@@ -164,4 +164,29 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get errorPasswordMismatch => 'Passwords do not match.';
+
+  @override
+  String get errorPasswordPolicyNotMet =>
+      'Password does not meet the security requirements.';
+
+  @override
+  String get errorOtpInvalidOrExpired =>
+      'Verification code is invalid or expired.';
+
+  @override
+  String get errorMustChangePassword =>
+      'You must update your password before continuing.';
+
+  @override
+  String get errorMfaEnrollmentRequired =>
+      'Two-factor authentication setup is required before continuing.';
+
+  @override
+  String get onboardingForceChangeTitle => 'Password Update Required';
+
+  @override
+  String get onboardingMfaEnrollTitle => 'Two-Factor Setup Required';
 }
