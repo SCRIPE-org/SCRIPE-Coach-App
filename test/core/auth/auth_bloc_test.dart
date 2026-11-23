@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -7,6 +8,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:scripe_coach/core/auth/auth_bloc.dart';
 import 'package:scripe_coach/core/auth/auth_event.dart';
 import 'package:scripe_coach/core/auth/auth_state.dart';
+import 'package:scripe_coach/core/auth/auth_token_refresher.dart';
 import 'package:scripe_coach/core/auth/safe_bloc.dart';
 import 'package:scripe_coach/core/auth/token_vault.dart';
 import 'package:scripe_coach/core/db/purge_service.dart';
@@ -14,6 +16,7 @@ import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/sync/offline_lease.dart';
 import 'package:scripe_coach/core/sync/outbox_repository.dart';
 import 'package:scripe_coach/features/auth/data/auth_api.dart';
+import 'package:scripe_coach/features/auth/data/models/confirm_two_factor_response.dart';
 import 'package:scripe_coach/features/auth/data/models/login_request.dart';
 import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 
@@ -26,6 +29,14 @@ class MockPurgeService extends Mock implements PurgeService {}
 class MockOfflineLease extends Mock implements OfflineLease {}
 
 class MockOutboxRepository extends Mock implements OutboxRepository {}
+
+class MockAuthTokenRefresher extends Mock implements AuthTokenRefresher {}
+
+String _jwtWithClaims(Map<String, Object?> claims) {
+  final header = base64Url.encode(utf8.encode('{"alg":"HS256"}'));
+  final payload = base64Url.encode(utf8.encode(jsonEncode(claims)));
+  return '$header.$payload.sig';
+}
 
 void main() {
   late MockAuthApi authApi;
@@ -57,6 +68,7 @@ void main() {
     when(() => tokenVault.readLastSubject()).thenAnswer((_) async => null);
     when(() => offlineLease.renewWithDefaultHorizon(any()))
         .thenAnswer((_) async {});
+    when(() => offlineLease.clear()).thenAnswer((_) async {});
     // Every AppStarted branch that finds a session also consults the
     // offline lease now (Task 21's fix round) -- default to "active" so
     // only the tests that specifically care about lease expiry need to
@@ -842,6 +854,192 @@ void main() {
         expect(sessionRestoredCalls, 1);
         verify(() => outboxRepository.restoreQuarantined(ownerSubject: 'coach-1'))
             .called(1);
+      },
+    );
+  });
+
+  group('Onboarding gates (MustChangePassword & RequiresMfaEnrollment)', () {
+    late MockAuthTokenRefresher tokenRefresher;
+
+    setUp(() {
+      tokenRefresher = MockAuthTokenRefresher();
+    });
+
+    AuthBloc buildOnboardingBloc() => AuthBloc(
+      authApi: authApi,
+      tokenVault: tokenVault,
+      purgeService: purgeService,
+      offlineLease: offlineLease,
+      tokenRefresher: tokenRefresher,
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'LoginSubmitted with mustChangePassword transitions to MustChangePassword '
+      'without renewing OfflineLease',
+      setUp: () {
+        when(() => authApi.login(any())).thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: _jwtWithClaims({'sub': 'c1', 'mcp': 'true'}),
+            refreshToken: 'mcp-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+            mustChangePassword: true,
+          ),
+        );
+      },
+      build: buildOnboardingBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
+      expect: () => const [Authenticating(), MustChangePassword()],
+      verify: (_) {
+        verifyNever(() => offlineLease.renewWithDefaultHorizon(any()));
+        verify(() => offlineLease.clear()).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'AppStarted routes cold-restarted mcp=true JWT to MustChangePassword',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: _jwtWithClaims({'sub': 'c1', 'mcp': 'true'}),
+            refreshToken: 'mcp-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+      },
+      build: buildOnboardingBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      expect: () => const [MustChangePassword()],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'AppStarted routes cold-restarted mfa_enroll=true JWT to '
+      'RequiresMfaEnrollment',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: _jwtWithClaims({'sub': 'c1', 'mfa_enroll': 'true'}),
+            refreshToken: 'mfa-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+      },
+      build: buildOnboardingBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      expect: () => const [RequiresMfaEnrollment()],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'ForcePasswordChangeSubmitted advances to RequiresMfaEnrollment when '
+      'mfa_enroll follows mcp',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: 'mcp-jwt',
+            refreshToken: 'mcp-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+        when(
+          () => authApi.forceChangePassword(
+            newPassword: 'New#Password1',
+            confirmPassword: 'New#Password1',
+            refreshToken: 'mcp-refresh',
+          ),
+        ).thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: _jwtWithClaims({'sub': 'c1', 'mfa_enroll': 'true'}),
+            refreshToken: 'mfa-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+            requireMfaEnrollment: true,
+          ),
+        );
+      },
+      build: buildOnboardingBloc,
+      seed: () => const MustChangePassword(),
+      act: (bloc) => bloc.add(
+        const ForcePasswordChangeSubmitted(
+          newPassword: 'New#Password1',
+          confirmPassword: 'New#Password1',
+        ),
+      ),
+      expect: () => const [Authenticating(), RequiresMfaEnrollment()],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'MfaEnrollmentConfirmed confirms 2FA, refreshes tokens to clear '
+      'mfa_enroll, and transitions to Authenticated',
+      setUp: () {
+        when(() => authApi.confirm2fa(code: '123456')).thenAnswer(
+          (_) async => const ConfirmTwoFactorResponse(
+            message: 'ok',
+            refreshRequired: true,
+          ),
+        );
+        when(() => tokenRefresher.refresh()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: _jwtWithClaims({'sub': 'c1'}),
+            refreshToken: 'full-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+      },
+      build: buildOnboardingBloc,
+      seed: () => const RequiresMfaEnrollment(),
+      act: (bloc) => bloc.add(const MfaEnrollmentConfirmed(code: '123456')),
+      expect: () => const [Authenticating(), Authenticated()],
+      verify: (_) {
+        verify(() => authApi.confirm2fa(code: '123456')).called(1);
+        verify(() => tokenRefresher.refresh()).called(1);
+        verify(() => offlineLease.renewWithDefaultHorizon(any())).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'MfaEnrollmentConfirmed skips duplicate confirm2fa when retrying after a '
+      'transient refresh failure',
+      setUp: () {
+        when(() => tokenRefresher.refresh()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: _jwtWithClaims({'sub': 'c1'}),
+            refreshToken: 'full-refresh-2',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+      },
+      build: buildOnboardingBloc,
+      seed: () => const RequiresMfaEnrollment(confirmationCompleted: true),
+      act: (bloc) => bloc.add(const MfaEnrollmentConfirmed(code: '123456')),
+      expect: () => const [Authenticating(), Authenticated()],
+      verify: (_) {
+        verifyNever(() => authApi.confirm2fa(code: any(named: 'code')));
+        verify(() => tokenRefresher.refresh()).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'SessionTokensRotated persists updated tokens and renews offline lease',
+      build: buildOnboardingBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) => bloc.add(
+        SessionTokensRotated(
+          LoginResponse(
+            accessToken: _jwtWithClaims({'sub': 'c1'}),
+            refreshToken: 'rotated-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        ),
+      ),
+      expect: () => const <AuthState>[],
+      verify: (_) {
+        verify(() => offlineLease.renewWithDefaultHorizon(any())).called(1);
+        verify(
+          () => tokenVault.saveSession(
+            accessToken: any(named: 'accessToken'),
+            refreshToken: 'rotated-refresh',
+            accessExpiresAt: any(named: 'accessExpiresAt'),
+          ),
+        ).called(1);
       },
     );
   });

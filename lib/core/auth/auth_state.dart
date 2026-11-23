@@ -1,11 +1,9 @@
 import 'package:equatable/equatable.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
 
-/// The five states `AuthBloc` can be in -- corrected 2026-08-17 from an
-/// original 6-branch design that was based on the Identity module's
-/// *admin* login flow (see design spec §7.2 and Task 13's finding). Every
-/// branch here is backed by a real, reachable coach-facing backend
-/// response; nothing here is speculative.
+/// The seven states `AuthBloc` can be in (unauthenticated, onboarding, and
+/// authenticated session gates). Every branch here is backed by a real,
+/// reachable coach-facing backend response; nothing here is speculative.
 ///
 /// Sealed so the router's redirect authority (Task 19) and every screen
 /// that switches on auth state get exhaustiveness checking from the
@@ -76,9 +74,40 @@ final class Requires2FA extends AuthState {
   List<Object?> get props => [twoFactorPendingToken, error];
 }
 
+/// Account has an active forced password change requirement (`mcp=true` /
+/// `mustChangePassword: true`) and must set a new password before accessing
+/// protected coach routes.
+final class MustChangePassword extends AuthState {
+  const MustChangePassword({this.error});
+
+  final AppException? error;
+
+  @override
+  List<Object?> get props => [error];
+}
+
+/// Account must complete mandatory 2FA enrollment (`mfa_enroll=true`) before
+/// full access is granted.
+///
+/// [confirmationCompleted] becomes `true` once `POST /auth/user/2fa/confirm`
+/// succeeds so a transient refresh failure only retries the token refresh
+/// rather than re-confirming an already-enabled factor.
+final class RequiresMfaEnrollment extends AuthState {
+  const RequiresMfaEnrollment({
+    this.confirmationCompleted = false,
+    this.error,
+  });
+
+  final bool confirmationCompleted;
+  final AppException? error;
+
+  @override
+  List<Object?> get props => [confirmationCompleted, error];
+}
+
 /// A valid session exists (either just established, or restored from
-/// `TokenVault` at app start). Session details live in `TokenVault`, not
-/// duplicated onto this state.
+/// `TokenVault` at app start) and passed every onboarding gate. Session
+/// details live in `TokenVault`, not duplicated onto this state.
 final class Authenticated extends AuthState {
   const Authenticated();
 }

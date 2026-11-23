@@ -52,7 +52,7 @@ class AppLogger {
   ///   password containing `"`) doesn't terminate the match early and
   ///   leak the remainder of the value.
   static final RegExp _sensitiveJsonField = RegExp(
-    r'"?\b(password|refreshToken|accessToken|twoFactorPendingToken)\b"?\s*:\s*"(?:[^"\\]|\\.)*"',
+    r'"?\b(password|currentPassword|newPassword|confirmPassword|refreshToken|accessToken|twoFactorPendingToken|manualEntryKey)\b"?\s*:\s*"(?:[^"\\]|\\.)*"',
     caseSensitive: false,
   );
 

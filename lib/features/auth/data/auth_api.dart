@@ -2,59 +2,40 @@ import 'package:dio/dio.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/network/api_client.dart';
 import 'package:scripe_coach/core/network/error_mapper.dart';
+import 'package:scripe_coach/features/auth/data/models/confirm_two_factor_response.dart';
+import 'package:scripe_coach/features/auth/data/models/enable_two_factor_result.dart';
 import 'package:scripe_coach/features/auth/data/models/login_request.dart';
 import 'package:scripe_coach/features/auth/data/models/login_response.dart';
+import 'package:scripe_coach/features/auth/data/models/password_policy.dart';
 
 /// Thin HTTP wrapper over the coach-facing auth endpoints on
 /// `UserAuthController`
-/// (`SCRIPE-Backend/src/Host/API/Controllers/Auth/UserAuthController.cs`) --
-/// the coach app's counterpart to the admin console's `AdminAuthController`,
+/// (`SCRIPE-Backend/src/Host/API/Controllers/Auth/UserAuthController.cs` and
+/// its partial files) -- the coach app's counterpart to `AdminAuthController`,
 /// never that one.
 ///
 /// Every method throws a typed [AppException] (via [ErrorMapper]) rather
-/// than returning a `Result` -- this class *is* the "network layer" the
-/// rest of the app's error taxonomy is written to sit above (see
-/// [ErrorMapper]'s doc comment), matching the established pattern in
-/// `RefreshInterceptor` / `AuthTokenRefresher.refresh()`. Callers above this
-/// (the coming `AuthBloc`, Task 14) catch and branch on `AppException.code`.
+/// than returning a `Result` -- this class *is* the network layer that the
+/// app's error taxonomy sits above, matching `RefreshInterceptor` /
+/// `AuthTokenRefresher.refresh()`. Callers above this (`AuthBloc`,
+/// `PasswordRecoveryBloc`, `ChangePasswordBloc`) catch and branch on
+/// [AppException] subtypes and backend `code` values.
 ///
-/// ## Two methods the brief asked for that are deliberately absent
+/// ## Coach Auth & Password Lifecycle Scope
 ///
-/// `selectWorkspace(id)` and `changePassword(old, new)` are not implemented
-/// here because **no such coach-facing endpoint exists on this backend**,
-/// confirmed by exhaustive search, not just absence from this controller:
-///
-/// - **Workspace selection** (`RequiresWorkspaceSelection` /
-///   `AvailableWorkspaces` on `TokenResponse`) is populated only by the
-///   *admin* login/SSO handlers (`AdminLoginCommandHandler`,
-///   `ProcessOidcCallbackCommand`, `VerifyMagicLinkLoginCommandHandler`,
-///   `VerifyPhoneOtpLoginCommandHandler`, ...) for admins who match
-///   multiple tenants. A coach (`User`) has exactly one `TenantId`
-///   (`UserLoginCommandHandler.cs`: `GenerateUserToken(user.Id,
-///   user.Username, user.TenantId)`) -- there is no multi-workspace
-///   concept for a coach account to select between. `WorkspacesController`
-///   is an unrelated admin-console navigation feature (the "Nexus
-///   dual-rail layout" menu config), not this.
-/// - **Authenticated change-password** (old password + new password, while
-///   logged in) exists only for admins: `PUT
-///   /api/v1/admins/{id}/change-password` via
-///   `ChangeAdminPasswordCommandHandler`, gated by
-///   `Admin.MustChangePassword` -- a field that does not exist on the
-///   `User` entity at all (`Identity.Domain.Entities.User.cs` has no such
-///   property; `Identity.Domain.Entities.Admin.cs` does). `UsersController`'s
-///   `PUT /{id}` is `[AdminOnly]` (an admin editing a coach's profile
-///   fields) and carries no password field either way. The only
-///   password-change surface for a coach is the **unauthenticated**
-///   forgot-password pair already on `UserAuthController` (`POST
-///   /auth/user/request-password-reset` + `POST /auth/user/reset-password`,
-///   email + OTP code + new password) -- a different shape (no old
-///   password, no active session) that does not match
-///   `changePassword(old, new)` and was not added speculatively.
-///
-/// If either capability is added to this app's scope, it needs a real
-/// backend endpoint first; adding a method here ahead of one would be
-/// exactly the "invent a shape that doesn't exist" this task's brief
-/// warned against. See `task-13-report.md` for the full evidence trail.
+/// - **Single-tenant coach accounts:** Workspace selection
+///   (`RequiresWorkspaceSelection` / `AvailableWorkspaces` on `TokenResponse`)
+///   remains admin-only because every coach (`User`) belongs to a single
+///   `TenantId`.
+/// - **Password recovery, policy, and authenticated rotation parity:** Exposes
+///   [getPasswordPolicy], [requestPasswordReset], [resetPassword],
+///   [changePassword] (`POST /auth/user/change-password`), and
+///   [forceChangePassword] (`POST /auth/user/force-change-password`, used
+///   when `User.MustChangePassword` / JWT `mcp=true` is set; note the admin
+///   endpoint is `POST /api/v1/admins/{id}/change-password`, not `PUT`).
+/// - **Mandatory 2FA enrollment parity:** Exposes [enable2fa] and
+///   [confirm2fa] to complete `mfa_enroll=true` onboarding before full API
+///   access is granted.
 class AuthApi {
   const AuthApi(this._apiClient);
 
@@ -63,10 +44,14 @@ class AuthApi {
   /// `POST /auth/user/login` (`UserAuthController.cs`).
   ///
   /// Returns a [LoginResponse] whose [LoginResponse.requires2fa] is `true`
-  /// with empty tokens when the account has 2FA enabled -- call
-  /// [submit2fa] next with the same credentials, not this again.
-  Future<LoginResponse> login(LoginRequest request) =>
-      _post('/auth/user/login', request.toJson());
+  /// with empty tokens and a single-use [LoginResponse.twoFactorPendingToken]
+  /// when 2FA is enabled -- call [submit2fa] next, not this again.
+  Future<LoginResponse> login(LoginRequest request) => _postModel(
+    '/auth/user/login',
+    data: request.toJson(),
+    fromJson: LoginResponse.fromJson,
+    label: 'auth response',
+  );
 
   /// `POST /auth/user/2fa/verify` (`UserAuthController.cs`), backed by
   /// `Verify2FARequest` (`TwoFactorPendingToken`, `Code`, optional
@@ -76,11 +61,124 @@ class AuthApi {
     required String twoFactorPendingToken,
     required String code,
     bool? staySignedIn,
-  }) => _post('/auth/user/2fa/verify', {
-    'twoFactorPendingToken': twoFactorPendingToken,
-    'code': code,
-    'staySignedIn': ?staySignedIn,
-  });
+  }) => _postModel(
+    '/auth/user/2fa/verify',
+    data: {
+      'twoFactorPendingToken': twoFactorPendingToken,
+      'code': code,
+      'staySignedIn': ?staySignedIn,
+    },
+    fromJson: LoginResponse.fromJson,
+    label: 'auth response',
+  );
+
+  /// `GET /auth/user/password-policy` (`UserAuthController`).
+  ///
+  /// Allows anonymous resolution by [tenantId] or [tenantCode] during forgot
+  /// password, or resolves from the authenticated caller's `TenantId` claim.
+  Future<PasswordPolicy> getPasswordPolicy({
+    String? tenantId,
+    String? tenantCode,
+  }) async {
+    final Response<Map<String, dynamic>> response;
+    try {
+      response = await _apiClient.dio.get<Map<String, dynamic>>(
+        '/auth/user/password-policy',
+        queryParameters: {'tenantId': ?tenantId, 'tenantCode': ?tenantCode},
+      );
+    } on DioException catch (error) {
+      throw ErrorMapper.map(error);
+    }
+    return _parseModel(
+      response.data,
+      PasswordPolicy.fromJson,
+      'password policy response',
+    );
+  }
+
+  /// `POST /auth/user/request-password-reset` (`202 Accepted`).
+  Future<void> requestPasswordReset({required String email}) async {
+    try {
+      await _apiClient.dio.post<void>(
+        '/auth/user/request-password-reset',
+        data: {'email': email},
+      );
+    } on DioException catch (error) {
+      throw ErrorMapper.map(error);
+    }
+  }
+
+  /// `POST /auth/user/reset-password` (`204 No Content`).
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    try {
+      await _apiClient.dio.post<void>(
+        '/auth/user/reset-password',
+        data: {'email': email, 'code': code, 'newPassword': newPassword},
+      );
+    } on DioException catch (error) {
+      throw ErrorMapper.map(error);
+    }
+  }
+
+  /// `POST /auth/user/change-password` (`200 OK` `TokenResponse`).
+  ///
+  /// Rotates the authenticated coach's active session in-place so the device
+  /// receives fresh tokens cleanly without tearing down its own session.
+  Future<LoginResponse> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    String? twoFactorCode,
+    String? refreshToken,
+  }) => _postModel(
+    '/auth/user/change-password',
+    data: {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+      'twoFactorCode': ?twoFactorCode,
+      'refreshToken': ?refreshToken,
+    },
+    fromJson: LoginResponse.fromJson,
+    label: 'auth response',
+  );
+
+  /// `POST /auth/user/force-change-password` (`200 OK` `TokenResponse`).
+  ///
+  /// Redeems an `mcp=true` restricted session so the coach sets a permanent
+  /// password and clears `MustChangePassword`.
+  Future<LoginResponse> forceChangePassword({
+    required String newPassword,
+    required String confirmPassword,
+    String? refreshToken,
+  }) => _postModel(
+    '/auth/user/force-change-password',
+    data: {
+      'newPassword': newPassword,
+      'confirmPassword': confirmPassword,
+      'refreshToken': ?refreshToken,
+    },
+    fromJson: LoginResponse.fromJson,
+    label: 'auth response',
+  );
+
+  /// `POST /auth/user/2fa/enable` (`200 OK` `Enable2FAResult`).
+  Future<EnableTwoFactorResult> enable2fa() => _postModel(
+    '/auth/user/2fa/enable',
+    fromJson: EnableTwoFactorResult.fromJson,
+    label: '2FA setup response',
+  );
+
+  /// `POST /auth/user/2fa/confirm` (`200 OK`).
+  Future<ConfirmTwoFactorResponse> confirm2fa({required String code}) =>
+      _postModel(
+        '/auth/user/2fa/confirm',
+        data: {'code': code},
+        fromJson: ConfirmTwoFactorResponse.fromJson,
+        label: '2FA confirmation response',
+      );
 
   /// `POST /auth/user/logout` (`UserAuthController.cs`), requires an
   /// authenticated request (`[Authorize]`) -- `AuthInterceptor` stamps the
@@ -100,7 +198,12 @@ class AuthApi {
     }
   }
 
-  Future<LoginResponse> _post(String path, Map<String, dynamic> data) async {
+  Future<T> _postModel<T>(
+    String path, {
+    Map<String, dynamic>? data,
+    required T Function(Map<String, dynamic>) fromJson,
+    required String label,
+  }) async {
     final Response<Map<String, dynamic>> response;
     try {
       response = await _apiClient.dio.post<Map<String, dynamic>>(
@@ -110,25 +213,21 @@ class AuthApi {
     } on DioException catch (error) {
       throw ErrorMapper.map(error);
     }
-    return _parseLoginResponse(response.data);
+    return _parseModel(response.data, fromJson, label);
   }
 }
 
-/// Parses a `TokenResponse` body into a [LoginResponse], converting a
-/// missing/malformed body into a typed [ServerException] instead of letting
-/// a raw parse error (e.g. `DateTime.parse` throwing a [TypeError] on a
-/// missing `expiresAt`) escape uncaught. A 200 with a body the backend's own
-/// contract doesn't match is a server-side problem, not a transport one, so
-/// it never reaches the `on DioException` handling above -- it needs its
-/// own mapping to keep this class's "every method throws [AppException]"
-/// promise honest. Deliberately broad (`catch (error)`, not just
-/// `FormatException`/`TypeError`) since json_serializable's generated
-/// `fromJson` can throw either, depending on which field is missing or the
-/// wrong shape.
-LoginResponse _parseLoginResponse(Map<String, dynamic>? data) {
+/// Parses a JSON response body into [T], converting a missing or malformed
+/// body into a typed [ServerException] instead of letting a raw parse error
+/// escape uncaught.
+T _parseModel<T>(
+  Map<String, dynamic>? data,
+  T Function(Map<String, dynamic>) fromJson,
+  String label,
+) {
   try {
-    return LoginResponse.fromJson(data ?? const <String, dynamic>{});
+    return fromJson(data ?? const <String, dynamic>{});
   } catch (error) {
-    throw ServerException(debugMessage: 'Malformed auth response body: $error');
+    throw ServerException(debugMessage: 'Malformed $label body: $error');
   }
 }

@@ -339,4 +339,166 @@ void main() {
       },
     );
   });
+
+  group('AuthApi password & MFA onboarding endpoints', () {
+    test(
+      'getPasswordPolicy GETs /auth/user/password-policy with optional tenant '
+      'query params',
+      () async {
+        final adapter = _FakeAdapter(
+          (_) async => (
+            200,
+            {
+              'minLength': 10,
+              'maxLength': 128,
+              'requireUppercase': true,
+              'requireLowercase': true,
+              'requireDigit': true,
+              'requireSpecial': true,
+              'expiryDays': 90,
+              'historyCount': 5,
+              'checkBreachedPasswords': true,
+            },
+          ),
+        );
+        final api = _buildApi(adapter);
+
+        final policy = await api.getPasswordPolicy(tenantCode: 'ahly');
+
+        expect(adapter.requests.single.method, 'GET');
+        expect(adapter.requests.single.path, '/auth/user/password-policy');
+        expect(adapter.requests.single.queryParameters, {'tenantCode': 'ahly'});
+        expect(policy.minLength, 10);
+        expect(policy.requireLowercase, isTrue);
+        expect(policy.requireDigit, isTrue);
+      },
+    );
+
+    test('requestPasswordReset POSTs /auth/user/request-password-reset', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (202, {'message': 'If that email exists, a code was sent'}),
+      );
+      final api = _buildApi(adapter);
+
+      await api.requestPasswordReset(email: 'coach@scripe.app');
+
+      expect(adapter.requests.single.method, 'POST');
+      expect(adapter.requests.single.path, '/auth/user/request-password-reset');
+      expect(adapter.requests.single.data, {'email': 'coach@scripe.app'});
+    });
+
+    test('resetPassword POSTs /auth/user/reset-password', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (204, const <String, dynamic>{}),
+      );
+      final api = _buildApi(adapter);
+
+      await api.resetPassword(
+        email: 'coach@scripe.app',
+        code: '123456',
+        newPassword: 'Coach#2026!',
+      );
+
+      expect(adapter.requests.single.method, 'POST');
+      expect(adapter.requests.single.path, '/auth/user/reset-password');
+      expect(adapter.requests.single.data, {
+        'email': 'coach@scripe.app',
+        'code': '123456',
+        'newPassword': 'Coach#2026!',
+      });
+    });
+
+    test(
+      'changePassword POSTs /auth/user/change-password and returns rotated '
+      'LoginResponse',
+      () async {
+        final adapter = _FakeAdapter((_) async => (200, _successBody));
+        final api = _buildApi(adapter);
+
+        final response = await api.changePassword(
+          currentPassword: 'old',
+          newPassword: 'new',
+          twoFactorCode: '123456',
+          refreshToken: 'refresh-1',
+        );
+
+        expect(adapter.requests.single.path, '/auth/user/change-password');
+        expect(adapter.requests.single.data, {
+          'currentPassword': 'old',
+          'newPassword': 'new',
+          'twoFactorCode': '123456',
+          'refreshToken': 'refresh-1',
+        });
+        expect(response.accessToken, 'access-abc');
+      },
+    );
+
+    test(
+      'forceChangePassword POSTs /auth/user/force-change-password and returns '
+      'LoginResponse',
+      () async {
+        final adapter = _FakeAdapter(
+          (_) async => (
+            200,
+            {..._successBody, 'requireMfaEnrollment': true},
+          ),
+        );
+        final api = _buildApi(adapter);
+
+        final response = await api.forceChangePassword(
+          newPassword: 'New#Password1',
+          confirmPassword: 'New#Password1',
+          refreshToken: 'restricted-refresh',
+        );
+
+        expect(
+          adapter.requests.single.path,
+          '/auth/user/force-change-password',
+        );
+        expect(adapter.requests.single.data, {
+          'newPassword': 'New#Password1',
+          'confirmPassword': 'New#Password1',
+          'refreshToken': 'restricted-refresh',
+        });
+        expect(response.requireMfaEnrollment, isTrue);
+      },
+    );
+
+    test('enable2fa POSTs /auth/user/2fa/enable', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (
+          200,
+          {
+            'qrCodeDataUri': 'data:image/png;base64,AAA',
+            'manualEntryKey': 'SECRETKEY123',
+            'backupCodes': ['CODE-1', 'CODE-2'],
+          },
+        ),
+      );
+      final api = _buildApi(adapter);
+
+      final result = await api.enable2fa();
+
+      expect(adapter.requests.single.path, '/auth/user/2fa/enable');
+      expect(result.qrCodeDataUri, 'data:image/png;base64,AAA');
+      expect(result.manualEntryKey, 'SECRETKEY123');
+      expect(result.backupCodes, ['CODE-1', 'CODE-2']);
+    });
+
+    test('confirm2fa POSTs /auth/user/2fa/confirm', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (
+          200,
+          {'message': '2FA enabled successfully', 'refreshRequired': true},
+        ),
+      );
+      final api = _buildApi(adapter);
+
+      final result = await api.confirm2fa(code: '654321');
+
+      expect(adapter.requests.single.path, '/auth/user/2fa/confirm');
+      expect(adapter.requests.single.data, {'code': '654321'});
+      expect(result.refreshRequired, isTrue);
+    });
+  });
 }

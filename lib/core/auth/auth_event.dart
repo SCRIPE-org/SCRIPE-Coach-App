@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 
 /// Every intent [AuthBloc] reacts to. Past-tense names per this app's Bloc
 /// convention (design spec §11) -- an event is something that already
@@ -79,4 +80,40 @@ final class LogoutRequested extends AuthEvent {
 /// makes a full local purge the correct response.
 final class AccountDeactivated extends AuthEvent {
   const AccountDeactivated();
+}
+
+/// The forced-password-change form was submitted (`MustChangePassword`).
+final class ForcePasswordChangeSubmitted extends AuthEvent {
+  const ForcePasswordChangeSubmitted({
+    required this.newPassword,
+    required this.confirmPassword,
+  });
+
+  final String newPassword;
+  final String confirmPassword;
+
+  @override
+  List<Object?> get props => [newPassword, confirmPassword];
+}
+
+/// The user submitted an authenticator verification [code] to complete
+/// mandatory 2FA enrollment (`RequiresMfaEnrollment`).
+final class MfaEnrollmentConfirmed extends AuthEvent {
+  const MfaEnrollmentConfirmed({required this.code});
+
+  final String code;
+
+  @override
+  List<Object?> get props => [code];
+}
+
+/// Session tokens were rotated in-place by an authenticated operation such as
+/// `POST /auth/user/change-password`.
+final class SessionTokensRotated extends AuthEvent {
+  const SessionTokensRotated(this.response);
+
+  final LoginResponse response;
+
+  @override
+  List<Object?> get props => [response];
 }

@@ -58,6 +58,21 @@ void main() {
     expect(AppLogger.redact(line), line);
   });
 
+  test(
+    'redacts currentPassword, newPassword, confirmPassword, and manualEntryKey',
+    () {
+      const line =
+          '{"currentPassword":"old1","newPassword":"new1",'
+          '"confirmPassword":"new1","manualEntryKey":"JBSWY3DPEHPK3PXP"}';
+      final out = AppLogger.redact(line);
+      expect(out, contains('"currentPassword":"[REDACTED]"'));
+      expect(out, contains('"newPassword":"[REDACTED]"'));
+      expect(out, contains('"confirmPassword":"[REDACTED]"'));
+      expect(out, contains('"manualEntryKey":"[REDACTED]"'));
+      expect(out.contains('JBSWY3DPEHPK3PXP'), isFalse);
+    },
+  );
+
   group('bare 64-char hex keys (the database encryption key shape)', () {
     // Defense in depth only -- the primary control is that
     // `DatabaseOpener` never puts the key into an exception in the first

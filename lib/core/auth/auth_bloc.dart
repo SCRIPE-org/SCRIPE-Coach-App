@@ -2,6 +2,7 @@ import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:scripe_coach/core/auth/auth_event.dart';
 import 'package:scripe_coach/core/auth/auth_state.dart';
+import 'package:scripe_coach/core/auth/auth_token_refresher.dart';
 import 'package:scripe_coach/core/auth/safe_bloc.dart';
 import 'package:scripe_coach/core/auth/token_vault.dart';
 import 'package:scripe_coach/core/db/purge_service.dart';
@@ -65,10 +66,20 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     this._outboxRepository,
     this._ensureDatabaseOpen,
     this._onSessionRestored,
+    this._tokenRefresher,
   }) : super(const AuthUnknown()) {
     on<AppStarted>(_onAppStarted, transformer: droppable());
     on<LoginSubmitted>(_onLoginSubmitted, transformer: droppable());
     on<TwoFactorSubmitted>(_onTwoFactorSubmitted, transformer: droppable());
+    on<ForcePasswordChangeSubmitted>(
+      _onForcePasswordChangeSubmitted,
+      transformer: droppable(),
+    );
+    on<MfaEnrollmentConfirmed>(
+      _onMfaEnrollmentConfirmed,
+      transformer: droppable(),
+    );
+    on<SessionTokensRotated>(_onSessionTokensRotated);
     on<SessionExpired>(_onSessionExpired);
     on<SessionRevoked>(_onSessionRevoked);
     on<LogoutRequested>(_onLogoutRequested);
@@ -82,6 +93,7 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
   final OutboxRepository? _outboxRepository;
   final Future<Object?> Function()? _ensureDatabaseOpen;
   final void Function()? _onSessionRestored;
+  final AuthTokenRefresher? _tokenRefresher;
 
   /// Restores whatever session is already on disk -- and, **as part of the
   /// same handler, before ever emitting [Authenticated]**, checks whether
@@ -157,6 +169,16 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
       return;
     }
 
+    final claims = TokenVault.decodeJwtClaims(session.accessToken);
+    if (_claimIsTrue(claims, 'mcp')) {
+      emit(const MustChangePassword());
+      return;
+    }
+    if (_claimIsTrue(claims, 'mfa_enroll')) {
+      emit(const RequiresMfaEnrollment());
+      return;
+    }
+
     await _ensureDatabaseOpen?.call();
     emit(const Authenticated());
   }
@@ -186,8 +208,7 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
         emit(Requires2FA(twoFactorPendingToken: pendingToken));
         return;
       }
-      await _saveSession(response);
-      emit(const Authenticated());
+      emit(await _resolveAndPersistAuthResponse(response));
     } on AppException catch (error) {
       // Covers every real login-time failure, including a 401
       // AUTH_ACCOUNT_DEACTIVATED -- that one is just a login-form error
@@ -215,8 +236,7 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
         twoFactorPendingToken: pending.twoFactorPendingToken,
         code: event.code,
       );
-      await _saveSession(response);
-      emit(const Authenticated());
+      emit(await _resolveAndPersistAuthResponse(response));
     } on AppException catch (error) {
       // Stay on Requires2FA with the error attached rather than bouncing back
       // to Unauthenticated, so the user can retry the code against the same
@@ -228,6 +248,95 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
         ),
       );
     }
+  }
+
+  Future<void> _onForcePasswordChangeSubmitted(
+    ForcePasswordChangeSubmitted event,
+    Emitter<AuthState> emit,
+  ) async {
+    if (state is! MustChangePassword) return;
+    emit(const Authenticating());
+    try {
+      final session = await _tokenVault.readSession();
+      final response = await _authApi.forceChangePassword(
+        newPassword: event.newPassword,
+        confirmPassword: event.confirmPassword,
+        refreshToken: session?.refreshToken,
+      );
+      emit(await _resolveAndPersistAuthResponse(response));
+    } on UnauthorizedException catch (error) {
+      if (await _handleTerminalUnauthorized(error, emit)) return;
+      emit(MustChangePassword(error: error));
+    } on AppException catch (error) {
+      emit(MustChangePassword(error: error));
+    }
+  }
+
+  Future<void> _onMfaEnrollmentConfirmed(
+    MfaEnrollmentConfirmed event,
+    Emitter<AuthState> emit,
+  ) async {
+    final pending = state;
+    if (pending is! RequiresMfaEnrollment) return;
+
+    emit(const Authenticating());
+    var confirmationCompleted = pending.confirmationCompleted;
+    try {
+      if (!confirmationCompleted) {
+        final confirmation = await _authApi.confirm2fa(code: event.code);
+        confirmationCompleted = true;
+        if (!confirmation.refreshRequired) {
+          final existing = await _tokenVault.readSession();
+          if (existing != null) {
+            emit(
+              await _resolveAndPersistSessionTokens(
+                accessToken: existing.accessToken,
+                refreshToken: existing.refreshToken,
+                accessExpiresAt: existing.accessExpiresAt,
+              ),
+            );
+            return;
+          }
+        }
+      }
+
+      final refresher = _tokenRefresher;
+      if (refresher == null) {
+        throw const ServerException(
+          debugMessage: 'Token refresher unavailable to finalize 2FA setup',
+        );
+      }
+      final refreshed = await refresher.refresh();
+      emit(
+        await _resolveAndPersistSessionTokens(
+          accessToken: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken,
+          accessExpiresAt: refreshed.accessExpiresAt,
+        ),
+      );
+    } on UnauthorizedException catch (error) {
+      if (await _handleTerminalUnauthorized(error, emit)) return;
+      emit(
+        RequiresMfaEnrollment(
+          confirmationCompleted: confirmationCompleted,
+          error: error,
+        ),
+      );
+    } on AppException catch (error) {
+      emit(
+        RequiresMfaEnrollment(
+          confirmationCompleted: confirmationCompleted,
+          error: error,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onSessionTokensRotated(
+    SessionTokensRotated event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(await _resolveAndPersistAuthResponse(event.response));
   }
 
   Future<void> _onSessionExpired(
@@ -281,6 +390,7 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     // Deliberately TokenVault.clearSession(), not PurgeService.purge() --
     // a voluntary logout removes this device's session, it does not
     // crypto-shred the local database the way AccountDeactivated does.
+    await _offlineLease.clear();
     await _tokenVault.clearSession();
     emit(const Unauthenticated());
   }
@@ -293,25 +403,94 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     emit(const Unauthenticated());
   }
 
-  Future<void> _saveSession(LoginResponse response) async {
-    // Establish the bounded offline boundary before persisting credentials or
-    // exposing an authenticated state.
+  Future<AuthState> _resolveAndPersistAuthResponse(LoginResponse response) =>
+      _resolveAndPersistSessionTokens(
+        accessToken: response.accessToken,
+        refreshToken: response.refreshToken,
+        accessExpiresAt: response.accessExpiresAt,
+        mustChangePasswordFlag: response.mustChangePassword,
+        requireMfaEnrollmentFlag: response.requireMfaEnrollment,
+      );
+
+  Future<AuthState> _resolveAndPersistSessionTokens({
+    required String accessToken,
+    required String refreshToken,
+    required DateTime accessExpiresAt,
+    bool mustChangePasswordFlag = false,
+    bool requireMfaEnrollmentFlag = false,
+  }) async {
+    final claims = TokenVault.decodeJwtClaims(accessToken);
+    final mustChangePassword =
+        mustChangePasswordFlag || _claimIsTrue(claims, 'mcp');
+    final requireMfaEnrollment =
+        requireMfaEnrollmentFlag || _claimIsTrue(claims, 'mfa_enroll');
+
+    if (mustChangePassword) {
+      // Restricted onboarding sessions may persist tokens only to authenticate
+      // force-change-password and logout calls -- never renew offline access or
+      // unlock protected sync until all onboarding gates clear.
+      await _offlineLease.clear();
+      await _tokenVault.saveSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        accessExpiresAt: accessExpiresAt,
+      );
+      return const MustChangePassword();
+    }
+
+    if (requireMfaEnrollment) {
+      await _offlineLease.clear();
+      await _tokenVault.saveSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        accessExpiresAt: accessExpiresAt,
+      );
+      return const RequiresMfaEnrollment();
+    }
+
+    // Full session granted: establish the bounded offline boundary before
+    // persisting credentials or exposing an authenticated state.
     await _offlineLease.renewWithDefaultHorizon(DateTime.now());
     await _ensureDatabaseOpen?.call();
     await _tokenVault.saveSession(
-      accessToken: response.accessToken,
-      refreshToken: response.refreshToken,
-      accessExpiresAt: response.accessExpiresAt,
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      accessExpiresAt: accessExpiresAt,
     );
     final outbox = _outboxRepository;
     if (outbox != null) {
       final subject =
-          TokenVault.extractSubjectFromJwt(response.accessToken) ??
+          TokenVault.extractSubjectFromJwt(accessToken) ??
           await _tokenVault.readLastSubject();
       final restored = await outbox.restoreQuarantined(ownerSubject: subject);
       if (restored > 0) {
         _onSessionRestored?.call();
       }
     }
+    return const Authenticated();
+  }
+
+  Future<bool> _handleTerminalUnauthorized(
+    UnauthorizedException error,
+    Emitter<AuthState> emit,
+  ) async {
+    if (error.code == 'AUTH_ACCOUNT_DEACTIVATED') {
+      await _purgeService.purge();
+      emit(Unauthenticated(error: error));
+      return true;
+    }
+    if (error.code == 'SESSION_REVOKED' ||
+        error.code == 'SESSION_EXPIRED' ||
+        error.code == 'SESSION_INVALID_TOKEN') {
+      await _tokenVault.clearSession();
+      emit(Unauthenticated(error: error));
+      return true;
+    }
+    return false;
+  }
+
+  static bool _claimIsTrue(Map<String, dynamic>? claims, String key) {
+    final value = claims?[key];
+    return value == true || (value is String && value.toLowerCase() == 'true');
   }
 }
