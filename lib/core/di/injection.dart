@@ -17,7 +17,7 @@ import 'package:scripe_coach/core/auth/auth_state.dart';
 import 'package:scripe_coach/core/auth/auth_token_refresher.dart';
 import 'package:scripe_coach/core/auth/token_vault.dart';
 import 'package:scripe_coach/core/config/app_config.dart';
-import 'package:scripe_coach/core/db/app_database.dart';
+import 'package:scripe_coach/core/db/database_manager.dart';
 import 'package:scripe_coach/core/db/database_opener.dart';
 import 'package:scripe_coach/core/db/purge_service.dart';
 import 'package:scripe_coach/core/device/inactivity_service.dart';
@@ -150,25 +150,38 @@ Future<void> configureDependencies(
   // `PurgeService.dbFileName` is reused rather than re-spelled: purge
   // deletes `<support dir>/coach.db`, so the database has to be opened at
   // exactly that path or a crypto-shred would leave the real file behind.
-  final dbKey = await getIt<TokenVault>().obtainDbKey();
-  final supportDirectory = await getApplicationSupportDirectory();
-  final database = await DatabaseOpener.open(
-    dbKey: dbKey,
-    probe: const RealCipherProbe(),
-    file: File('${supportDirectory.path}/${PurgeService.dbFileName}'),
+  //
+  // Managed by [DatabaseManager] so `PurgeService.purge()` closes the active
+  // handle cleanly and subsequent same-process re-authentication re-opens a
+  // newly keyed encrypted database via `ensureOpen()`.
+  final databaseManager = DatabaseManager(
+    openDatabase: () async {
+      final dbKey = await getIt<TokenVault>().obtainDbKey();
+      final supportDirectory = await getApplicationSupportDirectory();
+      return DatabaseOpener.open(
+        dbKey: dbKey,
+        probe: const RealCipherProbe(),
+        file: File('${supportDirectory.path}/${PurgeService.dbFileName}'),
+      );
+    },
   );
+  await databaseManager.ensureOpen();
 
   getIt
-    ..registerSingleton<AppDatabase>(database, dispose: (db) => db.close())
+    ..registerSingleton<DatabaseManager>(
+      databaseManager,
+      dispose: (manager) => manager.dispose(),
+    )
     ..registerLazySingleton<PurgeService>(
       () => PurgeService(
         vault: getIt<TokenVault>(),
         dbDirectory: getApplicationSupportDirectory,
-        closeDatabase: () => getIt<AppDatabase>().close(),
+        closeDatabase: getIt<DatabaseManager>().close,
+        clearOfflineLease: getIt<OfflineLease>().clear,
       ),
     )
     ..registerLazySingleton<OutboxRepository>(
-      () => OutboxRepository(getIt<AppDatabase>()),
+      () => OutboxRepository.managed(getIt<DatabaseManager>()),
     );
 
   // --- Network --------------------------------------------------------
@@ -244,6 +257,7 @@ Future<void> configureDependencies(
         // already exhausted its refresh, by which point the whole graph is
         // long since built.
         onSessionExpired: () => getIt<AuthBloc>().add(const SessionExpired()),
+        onSessionRevoked: () => getIt<AuthBloc>().add(const SessionRevoked()),
         // The §9.4 crypto-shred trigger, wired the same lazy way and for
         // the same reason. Before this existed nothing in `lib/` ever
         // dispatched `AccountDeactivated`, so `AuthBloc`'s purge handler --
@@ -274,11 +288,10 @@ Future<void> configureDependencies(
         authApi: getIt<AuthApi>(),
         tokenVault: getIt<TokenVault>(),
         purgeService: getIt<PurgeService>(),
-        // Task 21's fix round: the offline-lease-expiry check moved into
-        // AuthBloc._onAppStarted itself (was previously a separate,
-        // independently-raceable check in SplashView) -- see that
-        // handler's doc comment for why.
         offlineLease: getIt<OfflineLease>(),
+        outboxRepository: getIt<OutboxRepository>(),
+        ensureDatabaseOpen: getIt<DatabaseManager>().ensureOpen,
+        onSessionRestored: () => unawaited(getIt<OutboxWorker>().drain()),
       ),
       dispose: (bloc) => bloc.close(),
     );

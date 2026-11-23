@@ -101,4 +101,40 @@ void main() {
     expect(find.text(l10n.errorAuthInvalidCredentials), findsOneWidget);
     expect(find.text('AUTH_INVALID_CREDENTIALS'), findsNothing);
   });
+
+  testWidgets('renders quarantine reassurance banner when quarantinedCount > 0', (
+    tester,
+  ) async {
+    whenListen(
+      authBloc,
+      const Stream<AuthState>.empty(),
+      initialState: const Unauthenticated(
+        error: UnauthorizedException(code: 'SESSION_REVOKED'),
+        quarantinedCount: 2,
+      ),
+    );
+
+    late BuildContext capturedContext;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<AuthBloc>.value(
+          value: authBloc,
+          child: Builder(
+            builder: (context) {
+              capturedContext = context;
+              return const LoginView();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(capturedContext)!;
+
+    expect(find.text(l10n.loginQuarantinedNotice(2)), findsOneWidget);
+    expect(find.text(l10n.errorSessionRevoked), findsOneWidget);
+  });
 }

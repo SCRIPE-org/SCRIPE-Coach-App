@@ -68,6 +68,32 @@ class AppLocalizationsAr extends AppLocalizations {
       'التحقق بخطوتين غير مفعّل حاليًا لهذا الحساب.';
 
   @override
+  String get errorSessionRevoked =>
+      'انتهت صلاحية جلستك أو تم إلغاؤها. يرجى تسجيل الدخول مرة أخرى.';
+
+  @override
+  String get errorOfflineLeaseExpired =>
+      'انتهت مهلة الوصول دون اتصال. يرجى الاتصال بالإنترنت وتسجيل الدخول مرة أخرى للمتابعة.';
+
+  @override
+  String loginQuarantinedNotice(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'تم حفظ $count عنصر غير متزامن بأمان وستتم مزامنتها عند تسجيل الدخول.',
+      many:
+          'تم حفظ $count عنصرًا غير متزامن بأمان وستتم مزامنتها عند تسجيل الدخول.',
+      few:
+          'تم حفظ $count عناصر غير متزامنة بأمان وستتم مزامنتها عند تسجيل الدخول.',
+      two: 'تم حفظ عنصرين غير متزامنين بأمان وستتم مزامنتهما عند تسجيل الدخول.',
+      one: 'تم حفظ عنصر واحد غير متزامن بأمان وستتم مزامنته عند تسجيل الدخول.',
+      zero: '',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get twoFactorTitle => 'التحقق بخطوتين';
 
   @override

@@ -67,6 +67,33 @@ class AppLocalizationsEn extends AppLocalizations {
       'Two-factor verification is no longer enabled for this account.';
 
   @override
+  String get errorSessionRevoked =>
+      'Your session expired or was revoked. Please sign in again.';
+
+  @override
+  String get errorOfflineLeaseExpired =>
+      'Offline access window expired. Connect to the internet and sign in again to continue.';
+
+  @override
+  String loginQuarantinedNotice(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count unsynced offline items were safely preserved and will sync once you sign in.',
+      many:
+          '$count unsynced offline items were safely preserved and will sync once you sign in.',
+      few:
+          '$count unsynced offline items were safely preserved and will sync once you sign in.',
+      two:
+          '$count unsynced offline items were safely preserved and will sync once you sign in.',
+      one: '1 unsynced offline item was safely preserved and will sync once you sign in.',
+      zero: '',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get twoFactorTitle => 'Two-Factor Verification';
 
   @override

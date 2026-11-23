@@ -34,16 +34,17 @@ import 'package:scripe_coach/core/sync/outbox_repository.dart';
 /// domain mutation (attendance, evaluations, ...) is expected to follow
 /// this shape rather than hand-rolling transaction code per feature.
 abstract class MutationCommand<TIn, TOut> {
-  // Initializing formals with private field names -- Dart exposes the
-  // constructor's named parameters as `db`/`outbox` (the underscore-
-  // stripped public name), which is also what lets a subclass forward them
-  // with `required super.db, required super.outbox` (used by every
-  // subclass in mutation_command_test.dart) without this class needing to
-  // expose the fields themselves. Same pattern as `PurgeService`'s
-  // constructor.
-  MutationCommand({required this._db, required this._outbox});
+  MutationCommand({required AppDatabase this._db, required this._outbox})
+    : _resolveDb = null;
 
-  final AppDatabase _db;
+  MutationCommand.managed({
+    required Future<AppDatabase> Function() ensureDatabaseOpen,
+    required this._outbox,
+  }) : _db = null,
+       _resolveDb = ensureDatabaseOpen;
+
+  final AppDatabase? _db;
+  final Future<AppDatabase> Function()? _resolveDb;
   final OutboxRepository _outbox;
 
   /// Performs the domain-specific write for [input] and returns whatever
@@ -78,9 +79,10 @@ abstract class MutationCommand<TIn, TOut> {
   /// no domain row and no outbox row were left behind.
   Future<Result<TOut>> execute(TIn input) async {
     try {
-      final out = await _db.transaction(() async {
-        final result = await performDomainWrite(_db, input);
-        await _outbox.enqueueInTransaction(_db, buildOp(input));
+      final db = _db ?? await _resolveDb!();
+      final out = await db.transaction(() async {
+        final result = await performDomainWrite(db, input);
+        await _outbox.enqueueInTransaction(db, buildOp(input));
         return result;
       });
       return Success(out);

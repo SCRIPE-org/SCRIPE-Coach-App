@@ -61,6 +61,9 @@ class _LoginViewBodyState extends State<LoginViewBody> {
     final tokens = Theme.of(context).extension<ScripeTokens>()!;
     final state = widget.state;
     final error = state is Unauthenticated ? state.error : null;
+    final quarantinedCount = state is Unauthenticated
+        ? state.quarantinedCount
+        : 0;
     final isSubmitting = state is Authenticating;
 
     return AppScaffold(
@@ -70,6 +73,14 @@ class _LoginViewBodyState extends State<LoginViewBody> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (quarantinedCount > 0) ...[
+              AppBanner(
+                message: l10n.loginQuarantinedNotice(quarantinedCount),
+                icon: Icons.inventory_2_outlined,
+                variant: AppBannerVariant.warning,
+              ),
+              SizedBox(height: tokens.padM.top),
+            ],
             if (error != null) ...[
               AppBanner(
                 message: authErrorMessage(l10n, error),

@@ -50,11 +50,13 @@ class PurgeService {
     required this._vault,
     required this._dbDirectory,
     required this._closeDatabase,
+    this._clearOfflineLease,
   });
 
   final TokenVault _vault;
   final Future<Directory> Function() _dbDirectory;
   final Future<void> Function() _closeDatabase;
+  final Future<void> Function()? _clearOfflineLease;
 
   /// The drift database's on-disk file name. Its `-wal`/`-shm` sidecar
   /// files (SQLite's write-ahead-log convention) share this stem.
@@ -91,6 +93,9 @@ class PurgeService {
   /// completion.
   Future<bool> purge() async {
     await _vault.purgeAll();
+    if (_clearOfflineLease != null) {
+      await _clearOfflineLease();
+    }
     await _closeDatabase();
 
     final dir = await _dbDirectory();

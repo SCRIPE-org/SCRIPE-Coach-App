@@ -83,6 +83,17 @@ class $OutboxEntriesTable extends OutboxEntries
     requiredDuringInsert: false,
     defaultValue: const Constant('pending'),
   );
+  static const VerificationMeta _ownerSubjectMeta = const VerificationMeta(
+    'ownerSubject',
+  );
+  @override
+  late final GeneratedColumn<String> ownerSubject = GeneratedColumn<String>(
+    'owner_subject',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -92,6 +103,7 @@ class $OutboxEntriesTable extends OutboxEntries
     createdAt,
     attemptCount,
     status,
+    ownerSubject,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -160,6 +172,15 @@ class $OutboxEntriesTable extends OutboxEntries
         status.isAcceptableOrUnknown(data['status']!, _statusMeta),
       );
     }
+    if (data.containsKey('owner_subject')) {
+      context.handle(
+        _ownerSubjectMeta,
+        ownerSubject.isAcceptableOrUnknown(
+          data['owner_subject']!,
+          _ownerSubjectMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -197,6 +218,10 @@ class $OutboxEntriesTable extends OutboxEntries
         DriftSqlType.string,
         data['${effectivePrefix}status'],
       )!,
+      ownerSubject: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_subject'],
+      ),
     );
   }
 
@@ -226,10 +251,17 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
   /// off between retries.
   final int attemptCount;
 
-  /// One of `'pending' | 'syncing' | 'done' | 'failed'` (enforced by
-  /// application code, not a DB-level check constraint, to keep the schema
-  /// simple to evolve).
+  /// One of `'pending' | 'syncing' | 'done' | 'failed' | 'quarantined'`
+  /// (enforced by application code, not a DB-level check constraint, to keep
+  /// the schema simple to evolve). `'quarantined'` isolates unsynchronized
+  /// mutations captured when a session is revoked or an offline lease expires
+  /// so they are never lost nor pushed until the owning coach re-authenticates.
   final String status;
+
+  /// Optional account subject (`sub`/`nameid` from the coach JWT) owning
+  /// this mutation, used to prevent cross-account replay when restoring
+  /// quarantined offline work on a shared device.
+  final String? ownerSubject;
   const OutboxEntry({
     required this.id,
     required this.entity,
@@ -238,6 +270,7 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
     required this.createdAt,
     required this.attemptCount,
     required this.status,
+    this.ownerSubject,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -249,6 +282,9 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
     map['created_at'] = Variable<DateTime>(createdAt);
     map['attempt_count'] = Variable<int>(attemptCount);
     map['status'] = Variable<String>(status);
+    if (!nullToAbsent || ownerSubject != null) {
+      map['owner_subject'] = Variable<String>(ownerSubject);
+    }
     return map;
   }
 
@@ -261,6 +297,9 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
       createdAt: Value(createdAt),
       attemptCount: Value(attemptCount),
       status: Value(status),
+      ownerSubject: ownerSubject == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ownerSubject),
     );
   }
 
@@ -277,6 +316,7 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       attemptCount: serializer.fromJson<int>(json['attemptCount']),
       status: serializer.fromJson<String>(json['status']),
+      ownerSubject: serializer.fromJson<String?>(json['ownerSubject']),
     );
   }
   @override
@@ -290,6 +330,7 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'attemptCount': serializer.toJson<int>(attemptCount),
       'status': serializer.toJson<String>(status),
+      'ownerSubject': serializer.toJson<String?>(ownerSubject),
     };
   }
 
@@ -301,6 +342,7 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
     DateTime? createdAt,
     int? attemptCount,
     String? status,
+    Value<String?> ownerSubject = const Value.absent(),
   }) => OutboxEntry(
     id: id ?? this.id,
     entity: entity ?? this.entity,
@@ -309,6 +351,7 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
     createdAt: createdAt ?? this.createdAt,
     attemptCount: attemptCount ?? this.attemptCount,
     status: status ?? this.status,
+    ownerSubject: ownerSubject.present ? ownerSubject.value : this.ownerSubject,
   );
   OutboxEntry copyWithCompanion(OutboxEntriesCompanion data) {
     return OutboxEntry(
@@ -323,6 +366,9 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
           ? data.attemptCount.value
           : this.attemptCount,
       status: data.status.present ? data.status.value : this.status,
+      ownerSubject: data.ownerSubject.present
+          ? data.ownerSubject.value
+          : this.ownerSubject,
     );
   }
 
@@ -335,7 +381,8 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
           ..write('clientSequence: $clientSequence, ')
           ..write('createdAt: $createdAt, ')
           ..write('attemptCount: $attemptCount, ')
-          ..write('status: $status')
+          ..write('status: $status, ')
+          ..write('ownerSubject: $ownerSubject')
           ..write(')'))
         .toString();
   }
@@ -349,6 +396,7 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
     createdAt,
     attemptCount,
     status,
+    ownerSubject,
   );
   @override
   bool operator ==(Object other) =>
@@ -360,7 +408,8 @@ class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
           other.clientSequence == this.clientSequence &&
           other.createdAt == this.createdAt &&
           other.attemptCount == this.attemptCount &&
-          other.status == this.status);
+          other.status == this.status &&
+          other.ownerSubject == this.ownerSubject);
 }
 
 class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
@@ -371,6 +420,7 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
   final Value<DateTime> createdAt;
   final Value<int> attemptCount;
   final Value<String> status;
+  final Value<String?> ownerSubject;
   final Value<int> rowid;
   const OutboxEntriesCompanion({
     this.id = const Value.absent(),
@@ -380,6 +430,7 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
     this.createdAt = const Value.absent(),
     this.attemptCount = const Value.absent(),
     this.status = const Value.absent(),
+    this.ownerSubject = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   OutboxEntriesCompanion.insert({
@@ -390,6 +441,7 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
     required DateTime createdAt,
     this.attemptCount = const Value.absent(),
     this.status = const Value.absent(),
+    this.ownerSubject = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        entity = Value(entity),
@@ -404,6 +456,7 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
     Expression<DateTime>? createdAt,
     Expression<int>? attemptCount,
     Expression<String>? status,
+    Expression<String>? ownerSubject,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -414,6 +467,7 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
       if (createdAt != null) 'created_at': createdAt,
       if (attemptCount != null) 'attempt_count': attemptCount,
       if (status != null) 'status': status,
+      if (ownerSubject != null) 'owner_subject': ownerSubject,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -426,6 +480,7 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
     Value<DateTime>? createdAt,
     Value<int>? attemptCount,
     Value<String>? status,
+    Value<String?>? ownerSubject,
     Value<int>? rowid,
   }) {
     return OutboxEntriesCompanion(
@@ -436,6 +491,7 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
       createdAt: createdAt ?? this.createdAt,
       attemptCount: attemptCount ?? this.attemptCount,
       status: status ?? this.status,
+      ownerSubject: ownerSubject ?? this.ownerSubject,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -464,6 +520,9 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
+    if (ownerSubject.present) {
+      map['owner_subject'] = Variable<String>(ownerSubject.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -480,6 +539,7 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
           ..write('createdAt: $createdAt, ')
           ..write('attemptCount: $attemptCount, ')
           ..write('status: $status, ')
+          ..write('ownerSubject: $ownerSubject, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -777,6 +837,7 @@ typedef $$OutboxEntriesTableCreateCompanionBuilder =
       required DateTime createdAt,
       Value<int> attemptCount,
       Value<String> status,
+      Value<String?> ownerSubject,
       Value<int> rowid,
     });
 typedef $$OutboxEntriesTableUpdateCompanionBuilder =
@@ -788,6 +849,7 @@ typedef $$OutboxEntriesTableUpdateCompanionBuilder =
       Value<DateTime> createdAt,
       Value<int> attemptCount,
       Value<String> status,
+      Value<String?> ownerSubject,
       Value<int> rowid,
     });
 
@@ -832,6 +894,11 @@ class $$OutboxEntriesTableFilterComposer
 
   ColumnFilters<String> get status => $composableBuilder(
     column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ownerSubject => $composableBuilder(
+    column: $table.ownerSubject,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -879,6 +946,11 @@ class $$OutboxEntriesTableOrderingComposer
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get ownerSubject => $composableBuilder(
+    column: $table.ownerSubject,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$OutboxEntriesTableAnnotationComposer
@@ -914,6 +986,11 @@ class $$OutboxEntriesTableAnnotationComposer
 
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get ownerSubject => $composableBuilder(
+    column: $table.ownerSubject,
+    builder: (column) => column,
+  );
 }
 
 class $$OutboxEntriesTableTableManager
@@ -954,6 +1031,7 @@ class $$OutboxEntriesTableTableManager
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> attemptCount = const Value.absent(),
                 Value<String> status = const Value.absent(),
+                Value<String?> ownerSubject = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OutboxEntriesCompanion(
                 id: id,
@@ -963,6 +1041,7 @@ class $$OutboxEntriesTableTableManager
                 createdAt: createdAt,
                 attemptCount: attemptCount,
                 status: status,
+                ownerSubject: ownerSubject,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -974,6 +1053,7 @@ class $$OutboxEntriesTableTableManager
                 required DateTime createdAt,
                 Value<int> attemptCount = const Value.absent(),
                 Value<String> status = const Value.absent(),
+                Value<String?> ownerSubject = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OutboxEntriesCompanion.insert(
                 id: id,
@@ -983,6 +1063,7 @@ class $$OutboxEntriesTableTableManager
                 createdAt: createdAt,
                 attemptCount: attemptCount,
                 status: status,
+                ownerSubject: ownerSubject,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

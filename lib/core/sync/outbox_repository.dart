@@ -1,7 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:scripe_coach/core/db/app_database.dart';
+import 'package:scripe_coach/core/db/database_manager.dart';
+
+/// Outbox entry status constants.
+abstract final class OutboxStatus {
+  static const String pending = 'pending';
+  static const String syncing = 'syncing';
+  static const String done = 'done';
+  static const String failed = 'failed';
+  static const String quarantined = 'quarantined';
+}
 
 /// A single mutation queued for outbound sync.
 ///
@@ -13,6 +24,7 @@ class OutboxOp {
     required this.operationId,
     required this.entity,
     required this.payload,
+    this.ownerSubject,
   });
 
   /// Client-generated UUID. Also becomes [OutboxEntries.id] -- the value
@@ -28,42 +40,34 @@ class OutboxOp {
   /// [OutboxEntries.payload] when persisted -- must therefore only contain
   /// values `jsonEncode` supports.
   final Map<String, dynamic> payload;
+
+  /// Optional account subject (`sub`/`nameid`) that originated this mutation.
+  final String? ownerSubject;
 }
 
-/// Reads and writes [AppDatabase]'s `OutboxEntries` table.
-///
-/// [enqueueInTransaction] is the method `MutationCommand.execute` calls
-/// from inside its `db.transaction()` block -- see that class's doc
-/// comment for why the domain write and this insert must land in the same
-/// transaction. The other three methods ([pending], [markDone],
-/// [bumpAttempt]) are the sync worker's (Task 16) read/drain side and are
-/// expected to run outside of any mutation-command transaction.
+/// Reads and writes [AppDatabase]'s `OutboxEntries` table, supporting both
+/// direct [AppDatabase] injection (for isolated unit tests) and dynamic
+/// [DatabaseManager] resolution (so purge + re-authentication re-opens work
+/// seamlessly in the same app process).
 class OutboxRepository {
-  OutboxRepository(this._db);
+  OutboxRepository(AppDatabase db) : _db = db, _manager = null;
 
-  final AppDatabase _db;
+  OutboxRepository.managed(DatabaseManager manager)
+    : _db = null,
+      _manager = manager;
+
+  final AppDatabase? _db;
+  final DatabaseManager? _manager;
+
+  AppDatabase? get _openDbOrNull => _db ?? _manager?.currentOrNull;
+
+  Future<AppDatabase> _requireOpenDb() async {
+    if (_db != null) return _db;
+    return _manager!.ensureOpen();
+  }
 
   /// Appends [op] to the outbox against [txn], assigning it the next
   /// monotonic `clientSequence`.
-  ///
-  /// [txn] must be the same [AppDatabase] instance currently executing
-  /// inside a drift `transaction()` block. Drift scopes an open
-  /// transaction to the database instance itself via a `Zone`, not through
-  /// a separate transaction-handle object, so any query issued through
-  /// that same instance -- this insert included -- is automatically
-  /// routed into the caller's transaction. `MutationCommand.execute` is
-  /// the intended caller; calling this outside of a transaction still
-  /// inserts a row, but loses the atomicity guarantee the method exists to
-  /// support.
-  ///
-  /// The next `clientSequence` is computed as
-  /// `COALESCE(MAX(client_sequence), 0) + 1` against [txn] itself (see
-  /// `app_database.dart`'s `OutboxEntries.clientSequence` doc comment for
-  /// why this column is `unique()` rather than `autoIncrement()`), so it
-  /// observes any not-yet-committed rows written earlier in the same
-  /// transaction. The column's database-level `unique()` constraint is the
-  /// backstop against two concurrent transactions computing the same next
-  /// value.
   Future<void> enqueueInTransaction(AppDatabase txn, OutboxOp op) async {
     final row = await txn
         .customSelect(
@@ -81,41 +85,189 @@ class OutboxRepository {
             entity: op.entity,
             payload: jsonEncode(op.payload),
             clientSequence: nextSequence,
-            createdAt: DateTime.now(),
+            createdAt: DateTime.now().toUtc(),
+            ownerSubject: Value(op.ownerSubject),
           ),
         );
   }
 
   /// All outbox rows whose `status` is `'pending'`, ordered by
-  /// `clientSequence` (FIFO) -- the sync worker's drain query, live via
-  /// drift's query-stream so newly enqueued rows appear without polling.
+  /// `clientSequence` (FIFO).
+  ///
+  /// When constructed with [OutboxRepository.managed], this stream switches
+  /// seamlessly across `DatabaseManager` close/re-open cycles and emits an
+  /// empty list while the database is closed (after a purge, before login)
+  /// without accidentally re-creating a purged database while logged out.
   Stream<List<OutboxEntry>> pending() {
-    final query = _db.select(_db.outboxEntries)
-      ..where((t) => t.status.equals('pending'))
+    if (_db != null) {
+      return _watchPending(_db);
+    }
+
+    final manager = _manager!;
+    late final StreamController<List<OutboxEntry>> controller;
+    StreamSubscription<AppDatabase?>? managerSub;
+    StreamSubscription<List<OutboxEntry>>? dbSub;
+
+    void bindTo(AppDatabase? db) {
+      dbSub?.cancel();
+      dbSub = null;
+      if (db == null) {
+        if (!controller.isClosed) {
+          controller.add(const <OutboxEntry>[]);
+        }
+        return;
+      }
+      dbSub = _watchPending(db).listen(
+        (entries) {
+          if (!controller.isClosed) controller.add(entries);
+        },
+        onError: (Object err, StackTrace st) {
+          if (!controller.isClosed) controller.addError(err, st);
+        },
+      );
+    }
+
+    controller = StreamController<List<OutboxEntry>>(
+      onListen: () {
+        bindTo(manager.currentOrNull);
+        managerSub = manager.databaseChanges.listen(bindTo);
+      },
+      onCancel: () async {
+        await dbSub?.cancel();
+        await managerSub?.cancel();
+      },
+    );
+
+    return controller.stream;
+  }
+
+  Stream<List<OutboxEntry>> _watchPending(AppDatabase db) {
+    final query = db.select(db.outboxEntries)
+      ..where((t) => t.status.equals(OutboxStatus.pending))
       ..orderBy([(t) => OrderingTerm.asc(t.clientSequence)]);
     return query.watch();
   }
 
   /// Marks [operationId]'s row `'done'` -- the sync worker calls this once
   /// the backend has confirmed the operation, so it is not drained again.
-  Future<void> markDone(String operationId) {
-    return (_db.update(_db.outboxEntries)
+  Future<void> markDone(String operationId) async {
+    final db = await _requireOpenDb();
+    await (db.update(db.outboxEntries)
           ..where((t) => t.id.equals(operationId)))
-        .write(const OutboxEntriesCompanion(status: Value('done')));
+        .write(const OutboxEntriesCompanion(status: Value(OutboxStatus.done)));
   }
 
-  /// Increments [operationId]'s `attemptCount` by one -- the sync worker
-  /// calls this after a failed sync attempt, before it backs off and
-  /// retries. A single `UPDATE ... SET attempt_count = attempt_count + 1`
-  /// (via drift's expression builder, not a read-then-write) so a
-  /// concurrent bump can't be lost to a stale read.
+  /// Increments [operationId]'s `attemptCount` by one.
   Future<void> bumpAttempt(String operationId) async {
-    await (_db.update(
-      _db.outboxEntries,
+    final db = await _requireOpenDb();
+    await (db.update(
+      db.outboxEntries,
     )..where((t) => t.id.equals(operationId))).write(
       OutboxEntriesCompanion.custom(
-        attemptCount: _db.outboxEntries.attemptCount + const Constant(1),
+        attemptCount: db.outboxEntries.attemptCount + const Constant(1),
       ),
     );
+  }
+
+  /// Returns the count of unsynchronized entries (`pending`, `failed`, or
+  /// `quarantined`) in the currently open database, or `0` if closed/purged.
+  Future<int> countUnsynced() async {
+    final db = _openDbOrNull;
+    if (db == null) return 0;
+    final rows =
+        await (db.select(db.outboxEntries)..where(
+              (t) => t.status.isIn(const [
+                OutboxStatus.pending,
+                OutboxStatus.failed,
+                OutboxStatus.quarantined,
+              ]),
+            ))
+            .get();
+    return rows.length;
+  }
+
+  /// Returns the count of quarantined entries (optionally scoped to
+  /// [ownerSubject] or unowned legacy entries when [ownerSubject] is passed).
+  Future<int> countQuarantined({String? ownerSubject}) async {
+    final db = _openDbOrNull;
+    if (db == null) return 0;
+    final query = db.select(db.outboxEntries)
+      ..where((t) {
+        final isQuarantined = t.status.equals(OutboxStatus.quarantined);
+        if (ownerSubject == null) return isQuarantined;
+        return isQuarantined &
+            (t.ownerSubject.equals(ownerSubject) | t.ownerSubject.isNull());
+      });
+    return (await query.get()).length;
+  }
+
+  /// Moves all `pending` and `failed` outbox mutations into `'quarantined'`
+  /// status inside a transaction so they cannot be synced while a session is
+  /// revoked or lease-expired, while preserving them safely encrypted on disk.
+  ///
+  /// When [ownerSubject] is provided, any unowned (`null`) rows are stamped
+  /// with [ownerSubject] so a different user logging in on the same device
+  /// cannot accidentally claim or upload them.
+  Future<int> quarantinePending({String? ownerSubject}) async {
+    final db = _openDbOrNull;
+    if (db == null) return 0;
+
+    return db.transaction(() async {
+      final rows =
+          await (db.select(db.outboxEntries)..where(
+                (t) => t.status.isIn(const [
+                  OutboxStatus.pending,
+                  OutboxStatus.failed,
+                ]),
+              ))
+              .get();
+      if (rows.isEmpty) return 0;
+
+      for (final row in rows) {
+        final resolvedOwner = row.ownerSubject ?? ownerSubject;
+        await (db.update(
+          db.outboxEntries,
+        )..where((t) => t.id.equals(row.id))).write(
+          OutboxEntriesCompanion(
+            status: const Value(OutboxStatus.quarantined),
+            ownerSubject: Value(resolvedOwner),
+          ),
+        );
+      }
+      return rows.length;
+    });
+  }
+
+  /// Restores `'quarantined'` entries owned by [ownerSubject] (or legacy
+  /// unowned entries if [ownerSubject] matches) back to `'pending'` so the
+  /// sync worker resumes draining them FIFO after re-authentication.
+  Future<int> restoreQuarantined({String? ownerSubject}) async {
+    final db = _openDbOrNull;
+    if (db == null) return 0;
+
+    return db.transaction(() async {
+      final rows =
+          await (db.select(db.outboxEntries)..where((t) {
+                final isQuarantined = t.status.equals(OutboxStatus.quarantined);
+                if (ownerSubject == null) return isQuarantined;
+                return isQuarantined &
+                    (t.ownerSubject.equals(ownerSubject) |
+                        t.ownerSubject.isNull());
+              }))
+              .get();
+      if (rows.isEmpty) return 0;
+
+      for (final row in rows) {
+        await (db.update(
+          db.outboxEntries,
+        )..where((t) => t.id.equals(row.id))).write(
+          OutboxEntriesCompanion(
+            status: const Value(OutboxStatus.pending),
+            ownerSubject: Value(row.ownerSubject ?? ownerSubject),
+          ),
+        );
+      }
+      return rows.length;
+    });
   }
 }

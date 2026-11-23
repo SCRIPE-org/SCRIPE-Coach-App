@@ -8,135 +8,154 @@ enum LeaseStatus {
   /// (or no cutoff has ever been recorded -- see [OfflineLease.check]).
   active,
 
-  /// The lease's `max_offline_until` cutoff has been reached or passed.
-  /// Bootstrap must treat this as: refuse reads, crypto-shred (design
-  /// spec 9.4), re-bootstrap from the server (wired in Task 21).
+  /// The lease's `max_offline_until` cutoff has been reached/passed or
+  /// clock-rollback / storage corruption was detected. Bootstrap must force
+  /// online re-authentication (quarantining any unsynchronized local edits
+  /// safely rather than destroying them, and purging when no unsynced work
+  /// remains).
   expired,
 }
 
 /// Client-side containment for a device that has gone offline.
 ///
-/// ## Why this exists
+/// ## Bounded window + clock-rollback defense
 ///
-/// Server-side session revocation (deactivation, explicit remote wipe,
-/// device revoke) cannot reach a device that has no connectivity -- there
-/// is no network path for the backend to tell an offline phone "your
-/// access is gone." [OfflineLease] is the actual security boundary for
-/// that gap: every successful sync stamps a signed `max_offline_until`
-/// cutoff (design spec 8, "Offline core"); once local wall-clock time
-/// passes that cutoff without a fresh sync to renew it, the device must
-/// stop trusting its local, encrypted copy of the data and fall back to
-/// crypto-shredding it (design spec 9.4) rather than assume "no news is
-/// good news."
+/// Server-side session revocation (password change, device revoke,
+/// deactivation) cannot reach an offline device until connectivity returns.
+/// [OfflineLease] limits that exposure strictly:
 ///
-/// `maxOfflineUntil` is meant to arrive from the server, signed, so a
-/// compromised or tampered client cannot simply extend its own offline
-/// window -- this class only stores and compares the value; it does not
-/// mint or verify a signature itself (that lives with whatever calls
-/// [renew] once the real sync/lease-issuing endpoint exists).
-///
-/// ## Storage
-///
-/// "TokenVault-adjacent": backed by the same kind of [FlutterSecureStorage]
-/// instance as `TokenVault`, under its own key -- deliberately a separate,
-/// narrower class rather than a new method bolted onto `TokenVault`, since
-/// the lease's read/fail-closed semantics below are different from
-/// `TokenVault.readSession`'s "never throw, just report logged out"
-/// contract.
-///
-/// ## Fail-closed doctrine
-///
-/// Unlike `TokenVault.readSession` (which treats "can't verify" as "log
-/// out," a cheap, fully-recoverable outcome), [check] treats "can't
-/// verify the lease is still valid" -- an unreadable store, or a stored
-/// value that fails to parse -- as [LeaseStatus.expired], not
-/// [LeaseStatus.active]. The alternative (defaulting to "active" whenever
-/// something is wrong) would silently defeat the entire containment this
-/// class exists to provide: a corrupted or unreadable lease record must
-/// never be interpreted as "unlimited offline access." The one exception
-/// is a lease that has genuinely never been established yet (nothing
-/// stored, not a read failure) -- see [check]'s doc comment for why that
-/// specific case reports [LeaseStatus.active] instead.
+/// 1. **Bounded short horizon:** Defaults to 24 hours (`kDefaultHorizon`,
+///    matching non-`staySignedIn` user refresh lifetime) and enforces a hard
+///    [maxHorizon] cap on [renew] so neither stale client defaults nor
+///    oversized cutoffs grant multi-day unverified offline access.
+/// 2. **Monotonic high-water clock check:** Persists `last_seen_utc` so
+///    rolling the device wall-clock backward past [clockRollbackTolerance]
+///    immediately reports [LeaseStatus.expired] instead of extending offline
+///    access.
+/// 3. **Fail-closed doctrine:** Storage read errors, unparseable timestamps,
+///    or inconsistent state (`last_seen_utc` without `max_offline_until`) all
+///    report [LeaseStatus.expired].
 class OfflineLease {
-  // Initializing formal with a private field name for `defaultHorizon` --
-  // same pattern as `OutboxWorker`'s constructor (see that class's doc
-  // comment): Dart exposes this as the underscore-stripped named
-  // parameter `defaultHorizon`, which is what lets callers (including
-  // every test in offline_lease_test.dart) construct this with
-  // `defaultHorizon: ...` without this class needing to expose the field
-  // itself.
-  OfflineLease(this._storage, {this._defaultHorizon = const Duration(days: 7)});
+  OfflineLease(
+    this._storage, {
+    Duration defaultHorizon = kDefaultHorizon,
+    this._maxHorizon = kDefaultMaxHorizon,
+    this._clockRollbackTolerance = kDefaultClockRollbackTolerance,
+  }) : _defaultHorizon = defaultHorizon <= _maxHorizon
+           ? defaultHorizon
+           : _maxHorizon;
+
+  /// Strictly bounded 24-hour default offline grace window.
+  static const Duration kDefaultHorizon = Duration(hours: 24);
+
+  /// Hard upper bound applied to any lease renewal.
+  static const Duration kDefaultMaxHorizon = Duration(hours: 24);
+
+  /// Small tolerance for minor NTP clock adjustments without allowing
+  /// meaningful wall-clock rollback bypasses.
+  static const Duration kDefaultClockRollbackTolerance = Duration(minutes: 5);
 
   final FlutterSecureStorage _storage;
   final Duration _defaultHorizon;
+  final Duration _maxHorizon;
+  final Duration _clockRollbackTolerance;
 
   static const _keyMaxOfflineUntil = 'offline_lease_max_offline_until';
+  static const _keyLastSeenUtc = 'offline_lease_last_seen_utc';
 
-  /// The horizon used by [renewWithDefaultHorizon] when no server-signed
-  /// value is available yet. Product-tunable; defaults to 7 days per
-  /// design spec 8.
+  /// The bounded default horizon used by [renewWithDefaultHorizon].
   Duration get defaultHorizon => _defaultHorizon;
 
-  /// Stores [maxOfflineUntil] verbatim as the new lease cutoff. Intended
-  /// to be called with the server-signed value on every successful sync
-  /// (design spec 8) -- this class does not compute the value itself when
-  /// one is available.
+  /// Maximum offline lease horizon enforced on every [renew].
+  Duration get maxHorizon => _maxHorizon;
+
+  /// Stores [maxOfflineUntil] (clamped to `now + maxHorizon`) and updates the
+  /// monotonic `last_seen_utc` watermark.
   ///
-  /// Throws [StorageException] if the write fails -- a renewal that
-  /// silently fails to persist would leave the device relying on a stale
-  /// (or absent) cutoff without knowing it, the opposite of what renewal
-  /// is for.
-  Future<void> renew(DateTime maxOfflineUntil) => _guarded(
-    () => _storage.write(
-      key: _keyMaxOfflineUntil,
-      value: maxOfflineUntil.toUtc().toIso8601String(),
-    ),
+  /// Throws [StorageException] if persisting either key fails.
+  Future<void> renew(DateTime maxOfflineUntil, {DateTime? now}) => _guarded(
+    () async {
+      final baselineNow = (now ?? DateTime.now()).toUtc();
+      final ceiling = baselineNow.add(_maxHorizon);
+      final targetUtc = maxOfflineUntil.toUtc();
+      final boundedCutoff = targetUtc.isAfter(ceiling) ? ceiling : targetUtc;
+
+      await _storage.write(
+        key: _keyMaxOfflineUntil,
+        value: boundedCutoff.toIso8601String(),
+      );
+      await _storage.write(
+        key: _keyLastSeenUtc,
+        value: baselineNow.toIso8601String(),
+      );
+    },
   );
 
-  /// Convenience for renewing when no server-signed cutoff is available
-  /// yet (e.g. this skeleton phase, before the real lease-issuing sync
-  /// endpoint exists): renews using `now + `[defaultHorizon].
+  /// Renews using `now + `[defaultHorizon] (bounded by [maxHorizon]).
   Future<void> renewWithDefaultHorizon(DateTime now) =>
-      renew(now.add(_defaultHorizon));
+      renew(now.toUtc().add(_defaultHorizon), now: now);
 
-  /// Reports whether [now] is still inside the lease window.
-  ///
-  /// Three outcomes:
-  /// - No cutoff has ever been stored (fresh install, or a device that
-  ///   authenticated but hasn't completed [renew] yet) -->
-  ///   [LeaseStatus.active]. This is the one case where "nothing on
-  ///   record" does not fail closed: a lease that was never started has
-  ///   nothing to have expired, and the moment this device successfully
-  ///   talks to the server (which is how it got here) [renew] establishes
-  ///   a real baseline. Treating this as expired would make a legitimate
-  ///   fresh bootstrap immediately trigger a destructive, irreversible
-  ///   crypto-shred (design spec 9.4) for no policy violation at all.
-  /// - A cutoff is stored but [now] has reached or passed it -->
-  ///   [LeaseStatus.expired]. The comparison is inclusive at the boundary
-  ///   deliberately -- `now == maxOfflineUntil` counts as expired, not
-  ///   one tick of grace past it.
-  /// - Storage can't be read, or the stored value can't be parsed -->
-  ///   [LeaseStatus.expired] (fail closed -- see class doc comment).
+  /// Clears stored lease cutoffs and clock watermarks (used during purge).
+  Future<void> clear() => _guarded(() async {
+    await _storage.delete(key: _keyMaxOfflineUntil);
+    await _storage.delete(key: _keyLastSeenUtc);
+  });
+
+  /// Reports whether [now] is still inside the bounded lease window without
+  /// clock rollback or storage failure.
   Future<LeaseStatus> check(DateTime now) async {
-    String? raw;
+    final nowUtc = now.toUtc();
+    String? rawCutoff;
+    String? rawLastSeen;
     try {
-      raw = await _storage.read(key: _keyMaxOfflineUntil);
+      rawCutoff = await _storage.read(key: _keyMaxOfflineUntil);
+      rawLastSeen = await _storage.read(key: _keyLastSeenUtc);
     } on PlatformException {
       return LeaseStatus.expired;
     }
 
-    if (raw == null) {
-      return LeaseStatus.active;
+    if (rawCutoff == null) {
+      // Inconsistent state (a watermark exists without a lease cutoff) fails
+      // closed; a genuinely unstarted fresh install reports active.
+      return rawLastSeen == null ? LeaseStatus.active : LeaseStatus.expired;
     }
 
-    final maxOfflineUntil = DateTime.tryParse(raw);
+    final maxOfflineUntil = DateTime.tryParse(rawCutoff)?.toUtc();
     if (maxOfflineUntil == null) {
       return LeaseStatus.expired;
     }
 
-    return now.isBefore(maxOfflineUntil)
-        ? LeaseStatus.active
-        : LeaseStatus.expired;
+    DateTime? lastSeenUtc;
+    if (rawLastSeen != null) {
+      lastSeenUtc = DateTime.tryParse(rawLastSeen)?.toUtc();
+      if (lastSeenUtc == null) {
+        return LeaseStatus.expired;
+      }
+      final earliestAcceptable = lastSeenUtc.subtract(_clockRollbackTolerance);
+      if (nowUtc.isBefore(earliestAcceptable)) {
+        return LeaseStatus.expired;
+      }
+    }
+
+    if (!nowUtc.isBefore(maxOfflineUntil)) {
+      return LeaseStatus.expired;
+    }
+
+    // Advance monotonic watermark forward when time progresses. Best-effort:
+    // if storage rejects the update, fail closed on next check or let expiry
+    // bound hold.
+    if (lastSeenUtc == null || nowUtc.isAfter(lastSeenUtc)) {
+      try {
+        await _storage.write(
+          key: _keyLastSeenUtc,
+          value: nowUtc.toIso8601String(),
+        );
+      } on PlatformException {
+        return LeaseStatus.expired;
+      }
+    }
+
+    return LeaseStatus.active;
   }
 
   Future<T> _guarded<T>(Future<T> Function() action) async {

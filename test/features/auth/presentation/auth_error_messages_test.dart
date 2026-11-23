@@ -78,6 +78,20 @@ void main() {
       );
       expect(authErrorMessage(l10n, error), l10n.errorTwoFactorNotEnabled);
     });
+
+    testWidgets('SESSION_REVOKED -> the session-revoked string', (tester) async {
+      l10n = await pumpLocalizations(tester);
+      const error = UnauthorizedException(code: 'SESSION_REVOKED');
+      expect(authErrorMessage(l10n, error), l10n.errorSessionRevoked);
+    });
+
+    testWidgets('OFFLINE_LEASE_EXPIRED -> the offline-lease-expired string', (
+      tester,
+    ) async {
+      l10n = await pumpLocalizations(tester);
+      const error = UnauthorizedException(code: 'OFFLINE_LEASE_EXPIRED');
+      expect(authErrorMessage(l10n, error), l10n.errorOfflineLeaseExpired);
+    });
   });
 
   group(

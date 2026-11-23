@@ -44,10 +44,17 @@ class OutboxEntries extends Table {
   /// off between retries.
   IntColumn get attemptCount => integer().withDefault(const Constant(0))();
 
-  /// One of `'pending' | 'syncing' | 'done' | 'failed'` (enforced by
-  /// application code, not a DB-level check constraint, to keep the schema
-  /// simple to evolve).
+  /// One of `'pending' | 'syncing' | 'done' | 'failed' | 'quarantined'`
+  /// (enforced by application code, not a DB-level check constraint, to keep
+  /// the schema simple to evolve). `'quarantined'` isolates unsynchronized
+  /// mutations captured when a session is revoked or an offline lease expires
+  /// so they are never lost nor pushed until the owning coach re-authenticates.
   TextColumn get status => text().withDefault(const Constant('pending'))();
+
+  /// Optional account subject (`sub`/`nameid` from the coach JWT) owning
+  /// this mutation, used to prevent cross-account replay when restoring
+  /// quarantined offline work on a shared device.
+  TextColumn get ownerSubject => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -83,5 +90,15 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(outboxEntries, outboxEntries.ownerSubject);
+      }
+    },
+  );
 }

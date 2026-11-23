@@ -69,6 +69,7 @@ class RefreshInterceptor extends QueuedInterceptor {
     required this._replayClient,
     required this._onSessionExpired,
     required this._onAccountDeactivated,
+    this._onSessionRevoked,
   });
 
   /// Backend code (`ErrorCodes.AccountDeactivated`) for a user or tenant
@@ -78,12 +79,20 @@ class RefreshInterceptor extends QueuedInterceptor {
   /// purge (design spec §7.1 / §9.4, edge case §20.7).
   static const String accountDeactivatedCode = 'AUTH_ACCOUNT_DEACTIVATED';
 
+  /// Backend code (`ErrorCodes.SessionRevoked`) when a device/account refresh
+  /// token was revoked (e.g., remote password reset/change or explicit session
+  /// termination). Clears tokens and forces online re-authentication while
+  /// allowing unsynchronized local coach work to be quarantined safely rather
+  /// than destroyed.
+  static const String sessionRevokedCode = 'SESSION_REVOKED';
+
   final TokenVault _vault;
   final AuthTokenRefresher _refresher;
   final Dio _replayClient;
 
   /// Fired once per hard logout, never once per queued request.
   final void Function() _onSessionExpired;
+  final void Function()? _onSessionRevoked;
 
   /// Fired when the backend reports this account is deactivated -- the
   /// crypto-shred signal, not the ordinary-logout one.
@@ -266,6 +275,8 @@ class RefreshInterceptor extends QueuedInterceptor {
     // account's device -- so exactly one of the two fires, never both.
     if (failure.code == accountDeactivatedCode) {
       _signalQuietly(_onAccountDeactivated);
+    } else if (failure.code == sessionRevokedCode) {
+      _signalQuietly(_onSessionRevoked ?? _onSessionExpired);
     } else {
       _signalQuietly(_onSessionExpired);
     }

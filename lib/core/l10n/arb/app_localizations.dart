@@ -200,6 +200,24 @@ abstract class AppLocalizations {
   /// **'Two-factor verification is no longer enabled for this account.'**
   String get errorTwoFactorNotEnabled;
 
+  /// Shown on login when the active session was revoked remotely (e.g., password reset/change) or terminated.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session expired or was revoked. Please sign in again.'**
+  String get errorSessionRevoked;
+
+  /// Shown on login when the bounded offline lease elapsed while offline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline access window expired. Connect to the internet and sign in again to continue.'**
+  String get errorOfflineLeaseExpired;
+
+  /// Reassurance notice on login when local coach mutations were quarantined safely after session revocation or lease expiry.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, zero{} one{1 unsynced offline item was safely preserved and will sync once you sign in.} two{{count} unsynced offline items were safely preserved and will sync once you sign in.} few{{count} unsynced offline items were safely preserved and will sync once you sign in.} many{{count} unsynced offline items were safely preserved and will sync once you sign in.} other{{count} unsynced offline items were safely preserved and will sync once you sign in.}}'**
+  String loginQuarantinedNotice(num count);
+
   /// Heading on the 2FA code-entry screen.
   ///
   /// In en, this message translates to:

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -144,6 +146,7 @@ void main() {
         'access_expires_at',
         'db_key',
         'device_id',
+        'last_subject',
       ]) {
         verify(() => storage.delete(key: key)).called(1);
       }
@@ -168,6 +171,8 @@ void main() {
       when(() => storage.read(key: 'db_key'))
           .thenAnswer((_) async => 'still-here');
       when(() => storage.read(key: 'device_id')).thenAnswer((_) async => null);
+      when(() => storage.read(key: 'last_subject'))
+          .thenAnswer((_) async => null);
 
       expect(await vault.isEmpty(), isFalse);
     });
@@ -217,6 +222,46 @@ void main() {
             'null instead of throwing PlatformException on decrypt '
             'failure -- see the doc comment on androidOptions.',
       );
+    });
+  });
+
+  group('JWT subject tracking (last_subject)', () {
+    test('saveSession extracts sub from JWT and readLastSubject survives clearSession', () async {
+      final backing = <String, String>{};
+      when(() => storage.read(key: any(named: 'key'))).thenAnswer(
+        (inv) async => backing[inv.namedArguments[#key] as String],
+      );
+      when(
+        () => storage.write(
+          key: any(named: 'key'),
+          value: any(named: 'value'),
+        ),
+      ).thenAnswer((inv) async {
+        backing[inv.namedArguments[#key] as String] =
+            inv.namedArguments[#value] as String;
+      });
+      when(() => storage.delete(key: any(named: 'key'))).thenAnswer((inv) async {
+        backing.remove(inv.namedArguments[#key] as String);
+      });
+
+      final payload = base64Url
+          .encode(utf8.encode(jsonEncode({'sub': 'coach-42', 'admin': 'false'})))
+          .replaceAll('=', '');
+      final jwt = 'hdr.$payload.sig';
+
+      await vault.saveSession(
+        accessToken: jwt,
+        refreshToken: 'refresh-1',
+        accessExpiresAt: DateTime.utc(2027),
+      );
+      expect(await vault.readLastSubject(), 'coach-42');
+
+      await vault.clearSession();
+      expect(await vault.readSession(), isNull);
+      expect(await vault.readLastSubject(), 'coach-42');
+
+      await vault.purgeAll();
+      expect(await vault.readLastSubject(), isNull);
     });
   });
 }

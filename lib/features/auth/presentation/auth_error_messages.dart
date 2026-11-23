@@ -30,6 +30,8 @@ String authErrorMessage(AppLocalizations l10n, AppException error) {
     '2FA_INVALID_CODE' => l10n.errorTwoFactorInvalidCode,
     '2FA_CODE_ALREADY_USED' => l10n.errorTwoFactorCodeAlreadyUsed,
     '2FA_NOT_ENABLED' => l10n.errorTwoFactorNotEnabled,
+    'SESSION_REVOKED' => l10n.errorSessionRevoked,
+    'OFFLINE_LEASE_EXPIRED' => l10n.errorOfflineLeaseExpired,
     _ => _fallbackMessage(l10n, error),
   };
 }

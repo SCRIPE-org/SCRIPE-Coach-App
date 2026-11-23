@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/services.dart' show PlatformException;
@@ -57,6 +58,7 @@ class TokenVault {
   static const _keyAccessExpiresAt = 'access_expires_at';
   static const _keyDbKey = 'db_key';
   static const _keyDeviceId = 'device_id';
+  static const _keyLastSubject = 'last_subject';
 
   /// Every key this class ever writes. [purgeAll] deletes exactly these.
   static const _allKeys = [
@@ -65,6 +67,7 @@ class TokenVault {
     _keyAccessExpiresAt,
     _keyDbKey,
     _keyDeviceId,
+    _keyLastSubject,
   ];
 
   /// The keys that make up a session; deleted together on logout / decrypt
@@ -137,10 +140,16 @@ class TokenVault {
   /// write fails -- a partially-written session (e.g. access token saved,
   /// refresh token not) must never look like a successful login to the
   /// caller.
+  ///
+  /// When [subject] is provided (or extractable from [accessToken]'s JWT
+  /// claims), it is saved under `last_subject` and retained across
+  /// [clearSession] so quarantined offline mutations remain bound to the
+  /// originating coach account across `SESSION_REVOKED` until [purgeAll].
   Future<void> saveSession({
     required String accessToken,
     required String refreshToken,
     required DateTime accessExpiresAt,
+    String? subject,
   }) => _guarded(() async {
     await _storage.write(key: _keyAccessToken, value: accessToken);
     await _storage.write(key: _keyRefreshToken, value: refreshToken);
@@ -148,7 +157,60 @@ class TokenVault {
       key: _keyAccessExpiresAt,
       value: accessExpiresAt.toUtc().toIso8601String(),
     );
+    final resolvedSubject = subject ?? extractSubjectFromJwt(accessToken);
+    if (resolvedSubject != null && resolvedSubject.isNotEmpty) {
+      await _storage.write(key: _keyLastSubject, value: resolvedSubject);
+    }
   });
+
+  /// Reads the last authenticated subject identifier (kept across
+  /// [clearSession] so offline outbox quarantine knows which coach owns
+  /// unsynchronized entries; deleted by [purgeAll]). Never throws.
+  Future<String?> readLastSubject() async {
+    try {
+      final value = await _storage.read(key: _keyLastSubject);
+      if (value == null || value.isEmpty) return null;
+      return value;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Decodes the JSON payload claims of a JWT [token] without verifying its
+  /// signature (signature verification is always server-side; client-side
+  /// claim inspection is strictly for UI routing / subject correlation).
+  /// Returns an empty map if [token] is not a well-formed 3-segment JWT.
+  static Map<String, dynamic> decodeJwtClaims(String token) {
+    final parts = token.split('.');
+    if (parts.length != 3) return const <String, dynamic>{};
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final decoded = utf8.decode(base64Url.decode(normalized));
+      final parsed = jsonDecode(decoded);
+      if (parsed is Map<String, dynamic>) return parsed;
+    } catch (_) {
+      // Non-JWT or malformed payload degrades to empty claims.
+    }
+    return const <String, dynamic>{};
+  }
+
+  /// Extracts the account subject (`sub`, `nameid`, `NameIdentifier`,
+  /// `unique_name`, or `Name`) from a JWT [token], or `null` if unavailable.
+  static String? extractSubjectFromJwt(String token) {
+    final claims = decodeJwtClaims(token);
+    if (claims.isEmpty) return null;
+    for (final key in const [
+      'sub',
+      'nameid',
+      'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier',
+      'unique_name',
+      'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
+    ]) {
+      final value = claims[key];
+      if (value is String && value.isNotEmpty) return value;
+    }
+    return null;
+  }
 
   /// Reads the current session back. Returns `null` when there isn't one
   /// (fresh install / already logged out) **and** when storage can't be

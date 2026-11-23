@@ -7,6 +7,7 @@ import 'package:scripe_coach/core/auth/token_vault.dart';
 import 'package:scripe_coach/core/db/purge_service.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/sync/offline_lease.dart';
+import 'package:scripe_coach/core/sync/outbox_repository.dart';
 import 'package:scripe_coach/features/auth/data/auth_api.dart';
 import 'package:scripe_coach/features/auth/data/models/login_request.dart';
 import 'package:scripe_coach/features/auth/data/models/login_response.dart';
@@ -61,6 +62,9 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     required this._tokenVault,
     required this._purgeService,
     required this._offlineLease,
+    this._outboxRepository,
+    this._ensureDatabaseOpen,
+    this._onSessionRestored,
   }) : super(const AuthUnknown()) {
     on<AppStarted>(_onAppStarted, transformer: droppable());
     on<LoginSubmitted>(_onLoginSubmitted, transformer: droppable());
@@ -75,6 +79,9 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
   final TokenVault _tokenVault;
   final PurgeService _purgeService;
   final OfflineLease _offlineLease;
+  final OutboxRepository? _outboxRepository;
+  final Future<Object?> Function()? _ensureDatabaseOpen;
+  final void Function()? _onSessionRestored;
 
   /// Restores whatever session is already on disk -- and, **as part of the
   /// same handler, before ever emitting [Authenticated]**, checks whether
@@ -111,28 +118,46 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
   Future<void> _onAppStarted(AppStarted event, Emitter<AuthState> emit) async {
     final session = await _tokenVault.readSession();
     if (session == null) {
-      emit(const Unauthenticated());
+      final outbox = _outboxRepository;
+      final quarantined = outbox == null
+          ? 0
+          : await outbox.countQuarantined(
+              ownerSubject: await _tokenVault.readLastSubject(),
+            );
+      emit(Unauthenticated(quarantinedCount: quarantined));
       return;
     }
 
     final leaseStatus = await _offlineLease.check(DateTime.now());
     if (leaseStatus == LeaseStatus.expired) {
-      // Deliberately not wrapped in a try/catch: `PurgeService.purge`'s own
-      // doc comment guarantees the security-critical step (destroying the
-      // encryption key) completes before any of the best-effort cleanup
-      // steps that could throw, so there is nothing safe to paper over
-      // here. If this throws, it is a genuine failure worth surfacing
-      // through the same path every other uncaught handler exception
-      // already takes (`Bloc.onError` -> `AppBlocObserver`, wired in
-      // bootstrap()) -- and critically, no `emit` has happened yet, so the
-      // state simply stays wherever it was (`AuthUnknown` on a cold start)
-      // rather than ever showing `Authenticated` over data whose lease has
-      // expired.
+      final outbox = _outboxRepository;
+      final unsyncedCount = outbox == null ? 0 : await outbox.countUnsynced();
+      if (unsyncedCount > 0 && outbox != null) {
+        final subject =
+            TokenVault.extractSubjectFromJwt(session.accessToken) ??
+            await _tokenVault.readLastSubject();
+        final newlyQuarantined = await outbox.quarantinePending(
+          ownerSubject: subject,
+        );
+        final totalQuarantined = newlyQuarantined > 0
+            ? newlyQuarantined
+            : await outbox.countQuarantined(ownerSubject: subject);
+        await _tokenVault.clearSession();
+        emit(
+          Unauthenticated(
+            error: const UnauthorizedException(code: 'OFFLINE_LEASE_EXPIRED'),
+            quarantinedCount: totalQuarantined,
+          ),
+        );
+        return;
+      }
+
       await _purgeService.purge();
       emit(const Unauthenticated());
       return;
     }
 
+    await _ensureDatabaseOpen?.call();
     emit(const Authenticated());
   }
 
@@ -210,9 +235,23 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     SessionRevoked event,
     Emitter<AuthState> emit,
   ) async {
-    // Same contract as SessionExpired -- see AuthEvent.SessionRevoked's
-    // doc comment for why this is a separate event despite the identical
-    // outcome here.
+    final outbox = _outboxRepository;
+    if (outbox != null) {
+      final subject = await _tokenVault.readLastSubject();
+      final quarantined = await outbox.quarantinePending(ownerSubject: subject);
+      final totalQuarantined = quarantined > 0
+          ? quarantined
+          : await outbox.countQuarantined(ownerSubject: subject);
+      if (totalQuarantined > 0) {
+        emit(
+          Unauthenticated(
+            error: const UnauthorizedException(code: 'SESSION_REVOKED'),
+            quarantinedCount: totalQuarantined,
+          ),
+        );
+        return;
+      }
+    }
     emit(const Unauthenticated());
   }
 
@@ -246,15 +285,24 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
   }
 
   Future<void> _saveSession(LoginResponse response) async {
-    // Establish the offline boundary before persisting credentials or
-    // exposing an authenticated state. `OfflineLease.check()` treats an
-    // absent cutoff as active, so allowing this write to fail while keeping
-    // the session would create an unbounded offline session.
+    // Establish the bounded offline boundary before persisting credentials or
+    // exposing an authenticated state.
     await _offlineLease.renewWithDefaultHorizon(DateTime.now());
+    await _ensureDatabaseOpen?.call();
     await _tokenVault.saveSession(
       accessToken: response.accessToken,
       refreshToken: response.refreshToken,
       accessExpiresAt: response.accessExpiresAt,
     );
+    final outbox = _outboxRepository;
+    if (outbox != null) {
+      final subject =
+          TokenVault.extractSubjectFromJwt(response.accessToken) ??
+          await _tokenVault.readLastSubject();
+      final restored = await outbox.restoreQuarantined(ownerSubject: subject);
+      if (restored > 0) {
+        _onSessionRestored?.call();
+      }
+    }
   }
 }

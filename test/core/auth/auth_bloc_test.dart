@@ -12,6 +12,7 @@ import 'package:scripe_coach/core/auth/token_vault.dart';
 import 'package:scripe_coach/core/db/purge_service.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/sync/offline_lease.dart';
+import 'package:scripe_coach/core/sync/outbox_repository.dart';
 import 'package:scripe_coach/features/auth/data/auth_api.dart';
 import 'package:scripe_coach/features/auth/data/models/login_request.dart';
 import 'package:scripe_coach/features/auth/data/models/login_response.dart';
@@ -23,6 +24,8 @@ class MockTokenVault extends Mock implements TokenVault {}
 class MockPurgeService extends Mock implements PurgeService {}
 
 class MockOfflineLease extends Mock implements OfflineLease {}
+
+class MockOutboxRepository extends Mock implements OutboxRepository {}
 
 void main() {
   late MockAuthApi authApi;
@@ -51,6 +54,7 @@ void main() {
       ),
     ).thenAnswer((_) async {});
     when(() => tokenVault.clearSession()).thenAnswer((_) async {});
+    when(() => tokenVault.readLastSubject()).thenAnswer((_) async => null);
     when(() => offlineLease.renewWithDefaultHorizon(any()))
         .thenAnswer((_) async {});
     // Every AppStarted branch that finds a session also consults the
@@ -693,6 +697,109 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       // Reaching here without an unhandled exception is the assertion.
     });
+  });
+
+  group('Offline quarantine & database re-open on SessionRevoked / LeaseExpired', () {
+    late MockOutboxRepository outboxRepository;
+    late int ensureDbOpenCalls;
+    late int sessionRestoredCalls;
+
+    setUp(() {
+      outboxRepository = MockOutboxRepository();
+      ensureDbOpenCalls = 0;
+      sessionRestoredCalls = 0;
+      when(() => tokenVault.readLastSubject()).thenAnswer((_) async => 'coach-1');
+      when(() => outboxRepository.countUnsynced()).thenAnswer((_) async => 0);
+      when(() => outboxRepository.countQuarantined(ownerSubject: any(named: 'ownerSubject')))
+          .thenAnswer((_) async => 0);
+      when(() => outboxRepository.quarantinePending(ownerSubject: any(named: 'ownerSubject')))
+          .thenAnswer((_) async => 0);
+      when(() => outboxRepository.restoreQuarantined(ownerSubject: any(named: 'ownerSubject')))
+          .thenAnswer((_) async => 0);
+    });
+
+    AuthBloc buildHardenedBloc() => AuthBloc(
+      authApi: authApi,
+      tokenVault: tokenVault,
+      purgeService: purgeService,
+      offlineLease: offlineLease,
+      outboxRepository: outboxRepository,
+      ensureDatabaseOpen: () async => ensureDbOpenCalls++,
+      onSessionRestored: () => sessionRestoredCalls++,
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'SessionRevoked quarantines unsynchronized outbox edits instead of purging '
+      'them and emits Unauthenticated with quarantinedCount & SESSION_REVOKED',
+      setUp: () {
+        when(() => outboxRepository.quarantinePending(ownerSubject: 'coach-1'))
+            .thenAnswer((_) async => 3);
+      },
+      build: buildHardenedBloc,
+      seed: () => const Authenticated(),
+      act: (bloc) => bloc.add(const SessionRevoked()),
+      expect: () => [
+        isA<Unauthenticated>()
+            .having((s) => s.quarantinedCount, 'quarantinedCount', 3)
+            .having((s) => s.error?.code, 'error.code', 'SESSION_REVOKED'),
+      ],
+      verify: (_) {
+        verifyNever(() => purgeService.purge());
+        verify(() => outboxRepository.quarantinePending(ownerSubject: 'coach-1'))
+            .called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'AppStarted with an expired offline lease and unsynced work quarantines '
+      'pending edits and clears only session tokens (no destructive purge)',
+      setUp: () {
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: 'opaque-access',
+            refreshToken: 'opaque-refresh',
+            accessExpiresAt: DateTime.utc(2027),
+          ),
+        );
+        when(() => offlineLease.check(any()))
+            .thenAnswer((_) async => LeaseStatus.expired);
+        when(() => outboxRepository.countUnsynced()).thenAnswer((_) async => 2);
+        when(() => outboxRepository.quarantinePending(ownerSubject: 'coach-1'))
+            .thenAnswer((_) async => 2);
+      },
+      build: buildHardenedBloc,
+      act: (bloc) => bloc.add(const AppStarted()),
+      expect: () => [
+        isA<Unauthenticated>()
+            .having((s) => s.quarantinedCount, 'quarantinedCount', 2)
+            .having((s) => s.error?.code, 'error.code', 'OFFLINE_LEASE_EXPIRED'),
+      ],
+      verify: (_) {
+        verifyNever(() => purgeService.purge());
+        verify(() => tokenVault.clearSession()).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      're-authenticating after purge/revocation calls ensureDatabaseOpen, '
+      'restores quarantined edits for the owning coach, and triggers sync drain',
+      setUp: () {
+        when(() => authApi.login(any()))
+            .thenAnswer((_) async => tokenResponse());
+        when(() => outboxRepository.restoreQuarantined(ownerSubject: 'coach-1'))
+            .thenAnswer((_) async => 3);
+      },
+      build: buildHardenedBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach-1', password: 'pw')),
+      expect: () => const [Authenticating(), Authenticated()],
+      verify: (_) {
+        expect(ensureDbOpenCalls, 1);
+        expect(sessionRestoredCalls, 1);
+        verify(() => outboxRepository.restoreQuarantined(ownerSubject: 'coach-1'))
+            .called(1);
+      },
+    );
   });
 }
 

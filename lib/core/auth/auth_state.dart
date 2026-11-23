@@ -29,13 +29,19 @@ final class AuthUnknown extends AuthState {
 /// recent login attempt (invalid credentials, locked account, deactivated
 /// account, or a network/server failure) for inline display on the login
 /// form -- `null` for a plain "never logged in" / logged-out state.
+///
+/// [quarantinedCount] is non-zero when local unsynchronized coach mutations
+/// were safely quarantined (e.g. on `SESSION_REVOKED` or bounded offline-lease
+/// expiry) so the login form can reassure the coach that their offline work
+/// is preserved and will resume syncing after re-authentication.
 final class Unauthenticated extends AuthState {
-  const Unauthenticated({this.error});
+  const Unauthenticated({this.error, this.quarantinedCount = 0});
 
   final AppException? error;
+  final int quarantinedCount;
 
   @override
-  List<Object?> get props => [error];
+  List<Object?> get props => [error, quarantinedCount];
 }
 
 /// A login or 2FA-verify call is in flight. Reused for both call sites

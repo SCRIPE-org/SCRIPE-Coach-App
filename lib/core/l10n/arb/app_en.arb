@@ -86,6 +86,24 @@
     "description": "2FA failure -- backend errorCode 2FA_NOT_ENABLED (422)."
   },
 
+  "errorSessionRevoked": "Your session expired or was revoked. Please sign in again.",
+  "@errorSessionRevoked": {
+    "description": "Shown on login when the active session was revoked remotely (e.g., password reset/change) or terminated."
+  },
+
+  "errorOfflineLeaseExpired": "Offline access window expired. Connect to the internet and sign in again to continue.",
+  "@errorOfflineLeaseExpired": {
+    "description": "Shown on login when the bounded offline lease elapsed while offline."
+  },
+
+  "loginQuarantinedNotice": "{count, plural, zero{} one{1 unsynced offline item was safely preserved and will sync once you sign in.} two{{count} unsynced offline items were safely preserved and will sync once you sign in.} few{{count} unsynced offline items were safely preserved and will sync once you sign in.} many{{count} unsynced offline items were safely preserved and will sync once you sign in.} other{{count} unsynced offline items were safely preserved and will sync once you sign in.}}",
+  "@loginQuarantinedNotice": {
+    "description": "Reassurance notice on login when local coach mutations were quarantined safely after session revocation or lease expiry.",
+    "placeholders": {
+      "count": { "type": "num" }
+    }
+  },
+
   "twoFactorTitle": "Two-Factor Verification",
   "@twoFactorTitle": {
     "description": "Heading on the 2FA code-entry screen."
