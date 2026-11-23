@@ -67,7 +67,7 @@ void main() {
     for (final location in allLocations) {
       test('at $location (no error)', () {
         final result = authRedirect(
-          state: const Requires2FA(username: 'coach', password: 'secret'),
+          state: const Requires2FA(twoFactorPendingToken: 'pending-token'),
           location: location,
         );
         expect(result, location == login2faPath ? isNull : login2faPath);
@@ -76,8 +76,7 @@ void main() {
       test('at $location (with error) -- error does not change routing', () {
         final result = authRedirect(
           state: const Requires2FA(
-            username: 'coach',
-            password: 'secret',
+            twoFactorPendingToken: 'pending-token',
             error: UnauthorizedException(code: '2FA_INVALID_CODE'),
           ),
           location: location,

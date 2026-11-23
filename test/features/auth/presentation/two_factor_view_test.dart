@@ -50,8 +50,7 @@ void main() {
         authBloc,
         const Stream<AuthState>.empty(),
         initialState: const Requires2FA(
-          username: 'coach1',
-          password: 'hunter2',
+          twoFactorPendingToken: 'pending-token-1',
         ),
       );
 
@@ -77,8 +76,7 @@ void main() {
         authBloc,
         const Stream<AuthState>.empty(),
         initialState: const Requires2FA(
-          username: 'coach1',
-          password: 'hunter2',
+          twoFactorPendingToken: 'pending-token-1',
           error: ValidationException(fieldErrors: {}, code: '2FA_INVALID_CODE'),
         ),
       );

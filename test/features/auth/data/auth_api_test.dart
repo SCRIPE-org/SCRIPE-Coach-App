@@ -111,7 +111,8 @@ void main() {
     });
 
     test(
-      'a 2FA-required response carries requires2fa=true and empty tokens',
+      'a 2FA-required response carries requires2fa=true, empty tokens, and '
+      'twoFactorPendingToken',
       () async {
         final adapter = _FakeAdapter(
           (_) async => (
@@ -119,6 +120,7 @@ void main() {
             {
               ..._successBody,
               'requires2FA': true,
+              'twoFactorPendingToken': 'pending-ticket-xyz',
               'accessToken': '',
               'refreshToken': '',
             },
@@ -131,6 +133,7 @@ void main() {
         );
 
         expect(response.requires2fa, isTrue);
+        expect(response.twoFactorPendingToken, 'pending-ticket-xyz');
         expect(response.accessToken, isEmpty);
       },
     );
@@ -160,22 +163,25 @@ void main() {
   });
 
   group('AuthApi.submit2fa', () {
-    test('POSTs /auth/user/2fa/verify with identifier/password/code', () async {
+    test('POSTs /auth/user/2fa/verify with twoFactorPendingToken and code '
+        '(zero plaintext password resubmitted)', () async {
       final adapter = _FakeAdapter((_) async => (200, _successBody));
       final api = _buildApi(adapter);
 
       final response = await api.submit2fa(
-        identifier: 'coach1',
-        password: 'secret',
+        twoFactorPendingToken: 'pending-ticket-xyz',
         code: '123456',
       );
 
       expect(adapter.requests.single.path, '/auth/user/2fa/verify');
       expect(adapter.requests.single.data, {
-        'identifier': 'coach1',
-        'password': 'secret',
+        'twoFactorPendingToken': 'pending-ticket-xyz',
         'code': '123456',
       });
+      expect(
+        (adapter.requests.single.data as Map).containsKey('password'),
+        isFalse,
+      );
       expect(response.accessToken, 'access-abc');
     });
 
@@ -183,9 +189,7 @@ void main() {
     // against VerifyUser2FACommandHandler.cs, which returns Error.Validation
     // -- 422 -- for all three): TwoFactorInvalidCode = "2FA_INVALID_CODE"
     // (line 193), TwoFactorCodeAlreadyUsed = "2FA_CODE_ALREADY_USED" (line
-    // 202), TwoFactorNotEnabled = "2FA_NOT_ENABLED" (line 187). Not
-    // "TWO_FACTOR_*" -- that was an invented prefix that never appears on
-    // the backend.
+    // 202), TwoFactorNotEnabled = "2FA_NOT_ENABLED" (line 187).
     test('an invalid code throws with the backend errorCode', () async {
       final adapter = _FakeAdapter(
         (_) async => (
@@ -202,8 +206,7 @@ void main() {
       AppException? thrown;
       try {
         await api.submit2fa(
-          identifier: 'coach1',
-          password: 'secret',
+          twoFactorPendingToken: 'pending-ticket-xyz',
           code: '000000',
         );
       } on AppException catch (e) {
@@ -230,8 +233,7 @@ void main() {
       AppException? thrown;
       try {
         await api.submit2fa(
-          identifier: 'coach1',
-          password: 'secret',
+          twoFactorPendingToken: 'pending-ticket-xyz',
           code: '123456',
         );
       } on AppException catch (e) {
@@ -261,8 +263,7 @@ void main() {
         AppException? thrown;
         try {
           await api.submit2fa(
-            identifier: 'coach1',
-            password: 'secret',
+            twoFactorPendingToken: 'pending-ticket-xyz',
             code: '123456',
           );
         } on AppException catch (e) {
@@ -284,8 +285,7 @@ void main() {
       AppException? thrown;
       try {
         await api.submit2fa(
-          identifier: 'coach1',
-          password: 'secret',
+          twoFactorPendingToken: 'pending-ticket-xyz',
           code: '123456',
         );
       } on AppException catch (e) {

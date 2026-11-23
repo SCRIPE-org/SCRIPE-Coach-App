@@ -4,43 +4,21 @@ part 'login_response.g.dart';
 
 /// Mirrors the real backend response DTO
 /// (`Identity.Application.DTOs.Auth.TokenResponse`,
-/// `SCRIPE-Backend/src/Modules/Identity/Identity.Application/DTOs/Auth/TokenResponse.cs:6-45`),
-/// returned as-is (200 OK) by every coach-facing auth endpoint that issues
-/// tokens: `POST /auth/user/login`, `POST /auth/user/2fa/verify`, and
-/// `POST /auth/user/refresh` (`UserAuthController.cs:44-58`, `393-402`,
-/// `295-308`).
+/// `SCRIPE-Backend/src/Modules/Identity/Identity.Application/DTOs/Auth/TokenResponse.cs`),
+/// returned (200 OK) by coach-facing auth endpoints that issue tokens or
+/// challenges (`POST /auth/user/login`, `POST /auth/user/2fa/verify`,
+/// `POST /auth/user/refresh`, `POST /auth/user/change-password`,
+/// `POST /auth/user/force-change-password`).
 ///
-/// `TokenResponse` is **shared** between the coach (`User`) and admin auth
-/// flows -- every field below is real and genuinely present on the wire.
-/// But three coach-side handlers were read in full
-/// (`UserLoginCommandHandler.Handle`, `VerifyUser2FACommandHandler.Handle`,
-/// and the `User` branch of `RefreshTokenCommandHandler.Handle`) and none
-/// of them ever set [mustChangePassword], [subscriptionStatus],
-/// [gracePhase], [requiresWorkspaceSelection], or [availableWorkspaces] --
-/// those five are populated only by the *admin* login/refresh/2FA/SSO
-/// handlers (`AdminLoginCommandHandler`, `Verify2FACommandHandler`,
-/// `RefreshTokenCommandHandler`'s `Admin` branch, `ProcessOidcCallbackCommand`,
-/// `AuthenticateExternalSamlUserCommand`, ...) and by the `MustChangePassword`
-/// flag that only exists on the `Admin` entity, never on `User`. For a
-/// coach login these five fields are present-but-always-false/null today --
-/// modeled here (rather than dropped) so this DTO stays wire-accurate if
-/// the backend ever does grow a coach equivalent, but callers (`AuthBloc`,
-/// Task 14) should not expect to ever observe them non-default from this
-/// endpoint family as things stand. See task-13-report.md for the full
-/// evidence trail.
-///
-/// Two fields the brief assumed exist on this DTO do not, on the real
-/// backend, and are deliberately **not** modeled:
-///
-/// - `isLocked` / `isDisabled` at the top level: a locked or deactivated
-///   *account* never reaches a 200 response at all -- both are HTTP 401s
-///   with `errorCode` `AUTH_ACCOUNT_LOCKED` / `AUTH_ACCOUNT_DEACTIVATED`
-///   (`Core.Application.Localization.ErrorCodes.cs:26,233`), which
-///   `AuthApi` surfaces as a thrown `UnauthorizedException(code: ...)`
-///   (via `ErrorMapper`), not a boolean on this class.
-/// - `subscriptionGrace: bool`: the real field is `gracePhase: string?`
-///   (`Warning`/`Reduced`/`Fallback`/`Expired`, or absent). Callers that
-///   want a boolean should test `gracePhase != null`.
+/// A coach login can return:
+/// - `requires2FA: true` with empty tokens and a single-use
+///   [twoFactorPendingToken] (5-minute account-bound ticket redeemed at
+///   `POST /auth/user/2fa/verify` without re-sending the password);
+/// - tokens with `mustChangePassword: true` (`mcp=true` restricted JWT)
+///   requiring password change via `POST /auth/user/force-change-password`;
+/// - tokens with `requireMfaEnrollment: true` (`mfa_enroll=true` restricted
+///   JWT) requiring 2FA enrollment via `/auth/user/2fa/enable` + `2fa/confirm`;
+/// - full tokens when all gates are satisfied.
 @JsonSerializable()
 class LoginResponse {
   const LoginResponse({
@@ -48,17 +26,18 @@ class LoginResponse {
     this.refreshToken = '',
     required this.accessExpiresAt,
     this.requires2fa = false,
+    this.twoFactorPendingToken,
     this.staySignedIn = false,
     this.mustChangePassword = false,
+    this.requireMfaEnrollment = false,
     this.subscriptionStatus,
     this.gracePhase,
     this.requiresWorkspaceSelection = false,
     this.availableWorkspaces = const <WorkspaceSummary>[],
   });
 
-  /// Empty string (never null, never absent -- `TokenResponse.AccessToken`
-  /// is a non-nullable `string`) when [requires2fa] is true: the backend
-  /// issues no tokens until the second factor is verified.
+  /// Empty string when [requires2fa] is true: the backend issues no tokens
+  /// until the second factor is verified.
   @JsonKey(defaultValue: '')
   final String accessToken;
 
@@ -72,14 +51,24 @@ class LoginResponse {
   @JsonKey(name: 'requires2FA', defaultValue: false)
   final bool requires2fa;
 
+  /// Single-use, account-bound second-factor ticket issued when
+  /// [requires2fa] is `true`. Redeemed at `POST /auth/user/2fa/verify`.
+  final String? twoFactorPendingToken;
+
   @JsonKey(defaultValue: false)
   final bool staySignedIn;
 
-  /// Always `false` for a coach login/2FA-verify/refresh response -- see
-  /// class doc. Modeled for wire accuracy, not because this endpoint
-  /// family can set it true today.
+  /// When `true`, the issued JWT carries `mcp=true` and the coach must rotate
+  /// their password via `POST /auth/user/force-change-password` before
+  /// accessing protected endpoints.
   @JsonKey(defaultValue: false)
   final bool mustChangePassword;
+
+  /// When `true`, tenant/edition policy requires 2FA enrollment before full
+  /// API access is granted (`mfa_enroll=true`, enforced after
+  /// [mustChangePassword]).
+  @JsonKey(defaultValue: false)
+  final bool requireMfaEnrollment;
 
   /// Always absent (-> `null`) for a coach response -- see class doc.
   final String? subscriptionStatus;

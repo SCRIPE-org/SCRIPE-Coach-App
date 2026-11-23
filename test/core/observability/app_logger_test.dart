@@ -13,15 +13,19 @@ void main() {
   // Edge case: a dio interceptor logging a full JSON auth response body
   // (both refreshToken and accessToken present, correctly double-quoted
   // key), plus an unrelated field that must survive untouched.
-  test('redacts refreshToken and accessToken in a JSON response body', () {
+  test('redacts refreshToken, accessToken, and twoFactorPendingToken in JSON', () {
     const body =
         '{"accessToken":"eyJhbGciOiJIUzI1NiJ9.payload.sig",'
-        '"refreshToken":"rt_9f8e7d6c5b4a","tokenType":"bearer","expiresIn":3600}';
+        '"refreshToken":"rt_9f8e7d6c5b4a",'
+        '"twoFactorPendingToken":"tfa_secret_ticket",'
+        '"tokenType":"bearer","expiresIn":3600}';
     final out = AppLogger.redact(body);
     expect(out.contains('eyJhbGciOiJIUzI1NiJ9.payload.sig'), isFalse);
     expect(out.contains('rt_9f8e7d6c5b4a'), isFalse);
+    expect(out.contains('tfa_secret_ticket'), isFalse);
     expect(out, contains('"accessToken":"[REDACTED]"'));
     expect(out, contains('"refreshToken":"[REDACTED]"'));
+    expect(out, contains('"twoFactorPendingToken":"[REDACTED]"'));
     expect(out, contains('"expiresIn":3600')); // untouched, non-sensitive
   });
 

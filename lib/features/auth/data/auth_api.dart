@@ -69,23 +69,17 @@ class AuthApi {
       _post('/auth/user/login', request.toJson());
 
   /// `POST /auth/user/2fa/verify` (`UserAuthController.cs`), backed by
-  /// `Verify2FARequest` (`TwoFactorDtos.cs`: `record Verify2FARequest(string
-  /// Identifier, string Password, string Code, string? TenantId = null)`).
-  ///
-  /// Re-sends [identifier] (username or email) and [password] alongside
-  /// [code] -- `VerifyUser2FACommandHandler.Handle` re-validates the
-  /// credentials before checking the TOTP/backup code ("Prevent probing"),
-  /// so this is not a code-only call. `tenantId` is an admin-multi-tenant
-  /// parameter with no coach equivalent (see class doc) and is not exposed
-  /// here.
+  /// `Verify2FARequest` (`TwoFactorPendingToken`, `Code`, optional
+  /// `StaySignedIn`). Redeems the single-use pending ticket issued by
+  /// [login] without retaining or resubmitting a plaintext password.
   Future<LoginResponse> submit2fa({
-    required String identifier,
-    required String password,
+    required String twoFactorPendingToken,
     required String code,
+    bool? staySignedIn,
   }) => _post('/auth/user/2fa/verify', {
-    'identifier': identifier,
-    'password': password,
+    'twoFactorPendingToken': twoFactorPendingToken,
     'code': code,
+    'staySignedIn': ?staySignedIn,
   });
 
   /// `POST /auth/user/logout` (`UserAuthController.cs`), requires an

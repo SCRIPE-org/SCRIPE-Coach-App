@@ -39,8 +39,10 @@ const _requires2faBody = <String, dynamic>{
   'refreshToken': '',
   'expiresAt': '2026-08-17T10:00:00.000Z',
   'requires2FA': true,
+  'twoFactorPendingToken': 'pending-2fa-ticket-123',
   'staySignedIn': false,
   'mustChangePassword': false,
+  'requireMfaEnrollment': false,
   'requiresWorkspaceSelection': false,
   'defaultRedirectPath': '/',
 };
@@ -57,20 +59,34 @@ void main() {
         DateTime.parse('2026-08-17T11:00:00.000Z'),
       );
       expect(response.requires2fa, isFalse);
+      expect(response.twoFactorPendingToken, isNull);
       expect(response.staySignedIn, isFalse);
       expect(response.mustChangePassword, isFalse);
+      expect(response.requireMfaEnrollment, isFalse);
       expect(response.subscriptionStatus, isNull);
       expect(response.gracePhase, isNull);
       expect(response.requiresWorkspaceSelection, isFalse);
       expect(response.availableWorkspaces, isEmpty);
     });
 
-    test('parses the 2FA-challenge body (empty, not null, tokens)', () {
+    test('parses the 2FA-challenge body (empty tokens + twoFactorPendingToken)', () {
       final response = LoginResponse.fromJson(_requires2faBody);
 
       expect(response.accessToken, isEmpty);
       expect(response.refreshToken, isEmpty);
       expect(response.requires2fa, isTrue);
+      expect(response.twoFactorPendingToken, 'pending-2fa-ticket-123');
+    });
+
+    test('parses requireMfaEnrollment and mustChangePassword flags cleanly', () {
+      final response = LoginResponse.fromJson({
+        ..._successBody,
+        'mustChangePassword': true,
+        'requireMfaEnrollment': true,
+      });
+
+      expect(response.mustChangePassword, isTrue);
+      expect(response.requireMfaEnrollment, isTrue);
     });
 
     test('round-trips through toJson back to the fields that matter', () {

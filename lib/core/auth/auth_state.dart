@@ -54,30 +54,26 @@ final class Authenticating extends AuthState {
 }
 
 /// The account has 2FA enabled; the login call succeeded with
-/// `requires2FA: true` and issued no tokens. [username] and [password] are
-/// the credentials that got here -- carried on the *state*, not stashed in
-/// a private field on `AuthBloc`, so that verifying the second factor
-/// (`VerifyUser2FACommandHandler` re-validates the password alongside the
-/// code -- see `AuthApi.submit2fa`'s doc comment) never depends on mutable
-/// bloc-instance state a test can't see or seed directly.
+/// `requires2FA: true` and issued a single-use [twoFactorPendingToken] with
+/// zero session tokens. Zero plaintext passwords or usernames are retained
+/// in state: `VerifyUser2FACommandHandler` redeems [twoFactorPendingToken]
+/// alongside the entered TOTP/backup code directly.
 ///
 /// [error] carries a failed 2FA attempt's typed error (wrong code, already
 /// -used code, 2FA no longer enabled) so the user can retry the code
-/// without re-entering their username and password -- a 2FA failure stays
-/// on this state rather than bouncing back to [Unauthenticated].
+/// without re-entering their credentials -- a 2FA failure stays on this
+/// state rather than bouncing back to [Unauthenticated].
 final class Requires2FA extends AuthState {
   const Requires2FA({
-    required this.username,
-    required this.password,
+    required this.twoFactorPendingToken,
     this.error,
   });
 
-  final String username;
-  final String password;
+  final String twoFactorPendingToken;
   final AppException? error;
 
   @override
-  List<Object?> get props => [username, password, error];
+  List<Object?> get props => [twoFactorPendingToken, error];
 }
 
 /// A valid session exists (either just established, or restored from

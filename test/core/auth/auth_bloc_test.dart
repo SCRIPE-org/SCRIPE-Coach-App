@@ -72,11 +72,16 @@ void main() {
     offlineLease: offlineLease,
   );
 
-  LoginResponse tokenResponse({bool requires2fa = false}) => LoginResponse(
+  LoginResponse tokenResponse({
+    bool requires2fa = false,
+    String? twoFactorPendingToken,
+  }) => LoginResponse(
     accessToken: requires2fa ? '' : 'fresh-access',
     refreshToken: requires2fa ? '' : 'fresh-refresh',
     accessExpiresAt: DateTime.utc(2027),
     requires2fa: requires2fa,
+    twoFactorPendingToken:
+        twoFactorPendingToken ?? (requires2fa ? 'pending-2fa-token' : null),
   );
 
   group('AppStarted', () {
@@ -248,18 +253,38 @@ void main() {
     );
 
     blocTest<AuthBloc, AuthState>(
-      'requires2FA: true routes to Requires2FA carrying the credentials '
-      'just submitted, with no tokens saved',
+      'requires2FA: true routes to Requires2FA carrying ONLY the single-use '
+      'twoFactorPendingToken (zero plaintext password or username retained)',
       setUp: () {
-        when(() => authApi.login(any()))
-            .thenAnswer((_) async => tokenResponse(requires2fa: true));
+        when(() => authApi.login(any())).thenAnswer(
+          (_) async => tokenResponse(
+            requires2fa: true,
+            twoFactorPendingToken: 'single-use-ticket-abc',
+          ),
+        );
       },
       build: buildBloc,
-      act: (bloc) =>
-          bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
-      expect: () => const [
-        Authenticating(),
-        Requires2FA(username: 'coach', password: 'pw'),
+      act: (bloc) => bloc.add(
+        const LoginSubmitted(username: 'coach', password: 'super-secret-pw'),
+      ),
+      expect: () => [
+        const Authenticating(),
+        isA<Requires2FA>()
+            .having(
+              (s) => s.twoFactorPendingToken,
+              'twoFactorPendingToken',
+              'single-use-ticket-abc',
+            )
+            .having(
+              (s) => s.props,
+              'props contain no password or username',
+              const ['single-use-ticket-abc', null],
+            )
+            .having(
+              (s) => s.toString(),
+              'toString never leaks plaintext password',
+              isNot(contains('super-secret-pw')),
+            ),
       ],
       verify: (_) {
         verifyNever(
@@ -270,6 +295,30 @@ void main() {
           ),
         );
       },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'requires2FA: true with missing twoFactorPendingToken fails closed '
+      'back to Unauthenticated with ServerException',
+      setUp: () {
+        when(() => authApi.login(any())).thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: '',
+            refreshToken: '',
+            accessExpiresAt: DateTime.utc(2027),
+            requires2fa: true,
+            twoFactorPendingToken: null,
+          ),
+        );
+      },
+      build: buildBloc,
+      act: (bloc) =>
+          bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
+      expect: () => [
+        const Authenticating(),
+        isA<Unauthenticated>()
+            .having((s) => s.error, 'error', isA<ServerException>()),
+      ],
     );
 
     blocTest<AuthBloc, AuthState>(
@@ -373,16 +422,17 @@ void main() {
   });
 
   group('TwoFactorSubmitted', () {
-    const pending = Requires2FA(username: 'coach', password: 'pw');
+    const pending = Requires2FA(twoFactorPendingToken: 'pending-2fa-token');
 
     blocTest<AuthBloc, AuthState>(
-      'a correct code saves the session and lands on Authenticated',
+      'a correct code redeems twoFactorPendingToken, saves the session, and '
+      'lands on Authenticated',
       setUp: () {
         when(
           () => authApi.submit2fa(
-            identifier: any(named: 'identifier'),
-            password: any(named: 'password'),
+            twoFactorPendingToken: any(named: 'twoFactorPendingToken'),
             code: any(named: 'code'),
+            staySignedIn: any(named: 'staySignedIn'),
           ),
         ).thenAnswer((_) async => tokenResponse());
       },
@@ -393,8 +443,7 @@ void main() {
       verify: (_) {
         verify(
           () => authApi.submit2fa(
-            identifier: 'coach',
-            password: 'pw',
+            twoFactorPendingToken: 'pending-2fa-token',
             code: '123456',
           ),
         ).called(1);
@@ -403,14 +452,14 @@ void main() {
 
     blocTest<AuthBloc, AuthState>(
       '422 2FA_INVALID_CODE stays on Requires2FA with the error attached '
-      'instead of bouncing back to Unauthenticated -- the user should not '
-      'have to re-enter username/password to retry the code',
+      'instead of bouncing back to Unauthenticated -- the user can retry '
+      'against the same twoFactorPendingToken',
       setUp: () {
         when(
           () => authApi.submit2fa(
-            identifier: any(named: 'identifier'),
-            password: any(named: 'password'),
+            twoFactorPendingToken: any(named: 'twoFactorPendingToken'),
             code: any(named: 'code'),
+            staySignedIn: any(named: 'staySignedIn'),
           ),
         ).thenThrow(
           const ValidationException(fieldErrors: {}, code: '2FA_INVALID_CODE'),
@@ -422,8 +471,11 @@ void main() {
       expect: () => [
         const Authenticating(),
         isA<Requires2FA>()
-            .having((s) => s.username, 'username', 'coach')
-            .having((s) => s.password, 'password', 'pw')
+            .having(
+              (s) => s.twoFactorPendingToken,
+              'twoFactorPendingToken',
+              'pending-2fa-token',
+            )
             .having((s) => s.error?.code, 'error.code', '2FA_INVALID_CODE'),
       ],
     );
@@ -434,9 +486,9 @@ void main() {
       setUp: () {
         when(
           () => authApi.submit2fa(
-            identifier: any(named: 'identifier'),
-            password: any(named: 'password'),
+            twoFactorPendingToken: any(named: 'twoFactorPendingToken'),
             code: any(named: 'code'),
+            staySignedIn: any(named: 'staySignedIn'),
           ),
         ).thenThrow(
           const ValidationException(
@@ -463,9 +515,9 @@ void main() {
       setUp: () {
         when(
           () => authApi.submit2fa(
-            identifier: any(named: 'identifier'),
-            password: any(named: 'password'),
+            twoFactorPendingToken: any(named: 'twoFactorPendingToken'),
             code: any(named: 'code'),
+            staySignedIn: any(named: 'staySignedIn'),
           ),
         ).thenThrow(
           const ValidationException(fieldErrors: {}, code: '2FA_NOT_ENABLED'),
@@ -494,9 +546,9 @@ void main() {
       verify: (_) {
         verifyNever(
           () => authApi.submit2fa(
-            identifier: any(named: 'identifier'),
-            password: any(named: 'password'),
+            twoFactorPendingToken: any(named: 'twoFactorPendingToken'),
             code: any(named: 'code'),
+            staySignedIn: any(named: 'staySignedIn'),
           ),
         );
       },
@@ -509,9 +561,9 @@ void main() {
       setUp: () {
         when(
           () => authApi.submit2fa(
-            identifier: any(named: 'identifier'),
-            password: any(named: 'password'),
+            twoFactorPendingToken: any(named: 'twoFactorPendingToken'),
             code: any(named: 'code'),
+            staySignedIn: any(named: 'staySignedIn'),
           ),
         ).thenAnswer((_) async {
           await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -525,22 +577,14 @@ void main() {
           ..add(const TwoFactorSubmitted(code: '123456'))
           ..add(const TwoFactorSubmitted(code: '123456'));
       },
-      // The in-flight window above is 20ms; this waits 10x that rather
-      // than 1.5x. A 10ms margin is not a margin on a loaded CI runner --
-      // a scheduling hiccup between the two would make bloc_test stop
-      // collecting before the first flight resolved and fail on a missing
-      // Authenticated, with nothing about the code at fault. Widening the
-      // wait costs nothing (bloc_test returns as soon as the expectation
-      // is met) and changes nothing about what is being proven: the second
-      // event is dropped, so AuthApi is called exactly once.
       wait: const Duration(milliseconds: 200),
       expect: () => const [Authenticating(), Authenticated()],
       verify: (_) {
         verify(
           () => authApi.submit2fa(
-            identifier: any(named: 'identifier'),
-            password: any(named: 'password'),
+            twoFactorPendingToken: any(named: 'twoFactorPendingToken'),
             code: any(named: 'code'),
+            staySignedIn: any(named: 'staySignedIn'),
           ),
         ).called(1);
       },

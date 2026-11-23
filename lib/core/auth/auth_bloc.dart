@@ -18,13 +18,13 @@ import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 /// (see design spec §7.2, Task 13's finding). See `AuthState`'s doc
 /// comments for what each state means and `AuthEvent`'s for each event.
 ///
-/// ## Where the pending 2FA credentials live
+/// ## Where the pending 2FA ticket lives
 ///
-/// [Requires2FA] carries the username/password that got the flow there,
-/// rather than this bloc stashing them in a private field. That keeps every
-/// transition a pure function of "current state + incoming event," which
-/// is what makes `seed:`-based `bloc_test` cases possible for the 2FA
-/// branches without first replaying a `LoginSubmitted`.
+/// [Requires2FA] carries ONLY the single-use `twoFactorPendingToken`
+/// returned by the primary login call -- zero plaintext passwords or
+/// usernames are retained in BLoC state. That keeps every transition a pure
+/// function of "current state + incoming event" without storing sensitive
+/// credentials in memory.
 ///
 /// ## Why `LoginSubmitted` and `TwoFactorSubmitted` are both `droppable()`
 ///
@@ -171,7 +171,19 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
         LoginRequest(username: event.username, password: event.password),
       );
       if (response.requires2fa) {
-        emit(Requires2FA(username: event.username, password: event.password));
+        final pendingToken = response.twoFactorPendingToken;
+        if (pendingToken == null || pendingToken.isEmpty) {
+          emit(
+            const Unauthenticated(
+              error: ServerException(
+                debugMessage:
+                    '2FA challenge response missing twoFactorPendingToken',
+              ),
+            ),
+          );
+          return;
+        }
+        emit(Requires2FA(twoFactorPendingToken: pendingToken));
         return;
       }
       await _saveSession(response);
@@ -200,21 +212,18 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     emit(const Authenticating());
     try {
       final response = await _authApi.submit2fa(
-        identifier: pending.username,
-        password: pending.password,
+        twoFactorPendingToken: pending.twoFactorPendingToken,
         code: event.code,
       );
       await _saveSession(response);
       emit(const Authenticated());
     } on AppException catch (error) {
-      // Deliberate design choice (brief left this open): stay on
-      // Requires2FA with the error attached rather than bouncing back to
-      // Unauthenticated, so the user can retry the code without
-      // re-entering their username and password.
+      // Stay on Requires2FA with the error attached rather than bouncing back
+      // to Unauthenticated, so the user can retry the code against the same
+      // pending 2FA challenge without re-entering credentials.
       emit(
         Requires2FA(
-          username: pending.username,
-          password: pending.password,
+          twoFactorPendingToken: pending.twoFactorPendingToken,
           error: error,
         ),
       );

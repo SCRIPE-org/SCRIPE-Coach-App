@@ -33,11 +33,9 @@ final class LoginSubmitted extends AuthEvent {
   List<Object?> get props => [username, password];
 }
 
-/// The 2FA form was submitted with [code]. Deliberately does **not** carry
-/// the username/password used to reach `Requires2FA` -- `AuthBloc` reads
-/// those back from the current `Requires2FA` state instead of duplicating
-/// them here (see `Requires2FA`'s doc comment for why they live on the
-/// state).
+/// The 2FA form was submitted with [code]. `AuthBloc` pairs [code] with the
+/// single-use `twoFactorPendingToken` held on `Requires2FA` (zero plaintext
+/// credentials retained in state).
 final class TwoFactorSubmitted extends AuthEvent {
   const TwoFactorSubmitted({required this.code});
 
