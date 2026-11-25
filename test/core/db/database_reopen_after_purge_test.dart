@@ -92,7 +92,10 @@ void main() {
       expect(shredded, isTrue);
       expect(dbManager.isOpen, isFalse);
       expect(dbManager.currentOrNull, isNull);
-      expect(File('${tempDir.path}/${PurgeService.dbFileName}').existsSync(), isFalse);
+      expect(
+        File('${tempDir.path}/${PurgeService.dbFileName}').existsSync(),
+        isFalse,
+      );
 
       // Re-authentication in the same app process calls ensureOpen() again.
       final reopenedDb = await dbManager.ensureOpen();

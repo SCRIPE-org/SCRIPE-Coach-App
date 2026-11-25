@@ -55,9 +55,8 @@ void main() {
     blocTest<ChangePasswordBloc, ChangePasswordState>(
       'loads active password policy for authenticated coach',
       setUp: () {
-        when(
-          () => authApi.getPasswordPolicy(),
-        ).thenAnswer((_) async => samplePolicy);
+        when(() => authApi.getPasswordPolicy())
+            .thenAnswer((_) async => samplePolicy);
       },
       build: buildBloc,
       act: (bloc) => bloc.add(const ChangePasswordPolicyRequested()),

@@ -556,49 +556,45 @@ void main() {
       },
     );
 
-    test(
-      'SESSION_REVOKED invokes onSessionRevoked instead of onSessionExpired or purge',
-      () async {
-        var revokedSignals = 0;
-        final replayClient = Dio(BaseOptions(baseUrl: 'https://api.test'))
-          ..httpClientAdapter = _FakeAdapter(
-            (_) async => _jsonBody(200, <String, dynamic>{'ok': true}),
-          );
-        final interceptor = RefreshInterceptor(
-          vault: vault,
-          refresher: _FakeRefresher(
-            (_) async =>
-                throw const UnauthorizedException(code: 'SESSION_REVOKED'),
-          ),
-          replayClient: replayClient,
-          onSessionExpired: () => expiredSignals += 1,
-          onSessionRevoked: () => revokedSignals += 1,
-          onAccountDeactivated: () => deactivatedSignals += 1,
+    test('SESSION_REVOKED invokes onSessionRevoked instead of onSessionExpired or purge', () async {
+      var revokedSignals = 0;
+      final replayClient = Dio(BaseOptions(baseUrl: 'https://api.test'))
+        ..httpClientAdapter = _FakeAdapter(
+          (_) async => _jsonBody(200, <String, dynamic>{'ok': true}),
         );
-        final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
-          ..httpClientAdapter = _FakeAdapter(
-            (_) async => _jsonBody(401, <String, dynamic>{
-              'errorCode': 'SESSION_EXPIRED',
-            }),
-          )
-          ..interceptors.add(interceptor);
+      final interceptor = RefreshInterceptor(
+        vault: vault,
+        refresher: _FakeRefresher(
+          (_) async =>
+              throw const UnauthorizedException(code: 'SESSION_REVOKED'),
+        ),
+        replayClient: replayClient,
+        onSessionExpired: () => expiredSignals += 1,
+        onSessionRevoked: () => revokedSignals += 1,
+        onAccountDeactivated: () => deactivatedSignals += 1,
+      );
+      final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+        ..httpClientAdapter = _FakeAdapter(
+          (_) async =>
+              _jsonBody(401, <String, dynamic>{'errorCode': 'SESSION_EXPIRED'}),
+        )
+        ..interceptors.add(interceptor);
 
-        final results = await settleAll(<Future<Object?>>[
-          dio.get<dynamic>(
-            '/coach/sessions',
-            options: stampedOptions('stale-access'),
-          ),
-        ]);
+      final results = await settleAll(<Future<Object?>>[
+        dio.get<dynamic>(
+          '/coach/sessions',
+          options: stampedOptions('stale-access'),
+        ),
+      ]);
 
-        final mapped = ErrorMapper.map(results.single);
-        expect(mapped, isA<UnauthorizedException>());
-        expect(mapped.code, 'SESSION_REVOKED');
-        expect(revokedSignals, 1);
-        expect(expiredSignals, 0);
-        expect(deactivatedSignals, 0);
-        expect(state.clearCount, 1);
-      },
-    );
+      final mapped = ErrorMapper.map(results.single);
+      expect(mapped, isA<UnauthorizedException>());
+      expect(mapped.code, 'SESSION_REVOKED');
+      expect(revokedSignals, 1);
+      expect(expiredSignals, 0);
+      expect(deactivatedSignals, 0);
+      expect(state.clearCount, 1);
+    });
   });
 
   group('requests this interceptor must not touch', () {

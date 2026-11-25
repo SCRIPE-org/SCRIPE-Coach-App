@@ -11,9 +11,8 @@ void _wireInMemoryStorage(
   MockFlutterSecureStorage storage,
   Map<String, String> backing,
 ) {
-  when(() => storage.read(key: any(named: 'key'))).thenAnswer(
-    (inv) async => backing[inv.namedArguments[#key] as String],
-  );
+  when(() => storage.read(key: any(named: 'key')))
+      .thenAnswer((inv) async => backing[inv.namedArguments[#key] as String]);
   when(
     () => storage.write(
       key: any(named: 'key'),
@@ -78,18 +77,18 @@ void main() {
       expect(status, LeaseStatus.active);
     });
 
-    test(
-      'is expired when last_seen_utc exists without max_offline_until '
-      '(inconsistent state fails closed)',
-      () async {
-        backing['offline_lease_last_seen_utc'] =
-            DateTime.utc(2026, 1, 1).toIso8601String();
+    test('is expired when last_seen_utc exists without max_offline_until '
+        '(inconsistent state fails closed)', () async {
+      backing['offline_lease_last_seen_utc'] = DateTime.utc(
+        2026,
+        1,
+        1,
+      ).toIso8601String();
 
-        final status = await lease.check(DateTime.utc(2026, 1, 1));
+      final status = await lease.check(DateTime.utc(2026, 1, 1));
 
-        expect(status, LeaseStatus.expired);
-      },
-    );
+      expect(status, LeaseStatus.expired);
+    });
 
     test(
       'is expired when the stored value is unparseable (fail closed)',
@@ -111,17 +110,20 @@ void main() {
       expect(status, LeaseStatus.expired);
     });
 
-    test('detects backward wall-clock tampering past tolerance and fails closed', () async {
-      final t0 = DateTime.utc(2026, 1, 1, 12, 0);
-      await lease.renewWithDefaultHorizon(t0);
+    test(
+      'detects backward wall-clock tampering past tolerance and fails closed',
+      () async {
+        final t0 = DateTime.utc(2026, 1, 1, 12, 0);
+        await lease.renewWithDefaultHorizon(t0);
 
-      final t1 = t0.add(const Duration(hours: 6));
-      expect(await lease.check(t1), LeaseStatus.active);
+        final t1 = t0.add(const Duration(hours: 6));
+        expect(await lease.check(t1), LeaseStatus.active);
 
-      // Roll the clock back by 2 hours (exceeding the 5-minute tolerance).
-      final rolledBack = t1.subtract(const Duration(hours: 2));
-      expect(await lease.check(rolledBack), LeaseStatus.expired);
-    });
+        // Roll the clock back by 2 hours (exceeding the 5-minute tolerance).
+        final rolledBack = t1.subtract(const Duration(hours: 2));
+        expect(await lease.check(rolledBack), LeaseStatus.expired);
+      },
+    );
 
     test('allows minor jitter within clockRollbackTolerance', () async {
       final t0 = DateTime.utc(2026, 1, 1, 12, 0);
@@ -136,18 +138,21 @@ void main() {
   });
 
   group('renew', () {
-    test('clamps requested cutoff to now + maxHorizon (bounded offline cap)', () async {
-      final now = DateTime.utc(2026, 1, 1, 12, 0);
-      final oversized = now.add(const Duration(days: 30));
+    test(
+      'clamps requested cutoff to now + maxHorizon (bounded offline cap)',
+      () async {
+        final now = DateTime.utc(2026, 1, 1, 12, 0);
+        final oversized = now.add(const Duration(days: 30));
 
-      await lease.renew(oversized, now: now);
+        await lease.renew(oversized, now: now);
 
-      expect(
-        backing['offline_lease_max_offline_until'],
-        now.add(const Duration(hours: 24)).toIso8601String(),
-      );
-      expect(backing['offline_lease_last_seen_utc'], now.toIso8601String());
-    });
+        expect(
+          backing['offline_lease_max_offline_until'],
+          now.add(const Duration(hours: 24)).toIso8601String(),
+        );
+        expect(backing['offline_lease_last_seen_utc'], now.toIso8601String());
+      },
+    );
 
     test('persists a shorter cutoff verbatim when inside maxHorizon', () async {
       final now = DateTime.utc(2026, 1, 1, 12, 0);

@@ -79,7 +79,9 @@ void main() {
       expect(authErrorMessage(l10n, error), l10n.errorTwoFactorNotEnabled);
     });
 
-    testWidgets('SESSION_REVOKED -> the session-revoked string', (tester) async {
+    testWidgets('SESSION_REVOKED -> the session-revoked string', (
+      tester,
+    ) async {
       l10n = await pumpLocalizations(tester);
       const error = UnauthorizedException(code: 'SESSION_REVOKED');
       expect(authErrorMessage(l10n, error), l10n.errorSessionRevoked);
@@ -93,7 +95,9 @@ void main() {
       expect(authErrorMessage(l10n, error), l10n.errorOfflineLeaseExpired);
     });
 
-    testWidgets('password and onboarding codes resolve cleanly', (tester) async {
+    testWidgets('password and onboarding codes resolve cleanly', (
+      tester,
+    ) async {
       l10n = await pumpLocalizations(tester);
       expect(
         authErrorMessage(

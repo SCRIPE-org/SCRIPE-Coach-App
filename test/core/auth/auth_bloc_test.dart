@@ -250,8 +250,11 @@ void main() {
           bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
       expect: () => [
         const Authenticating(),
-        isA<Unauthenticated>()
-            .having((state) => state.error, 'error', isA<StorageException>()),
+        isA<Unauthenticated>().having(
+          (state) => state.error,
+          'error',
+          isA<StorageException>(),
+        ),
       ],
       verify: (_) {
         verifyNever(
@@ -328,8 +331,11 @@ void main() {
           bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
       expect: () => [
         const Authenticating(),
-        isA<Unauthenticated>()
-            .having((s) => s.error, 'error', isA<ServerException>()),
+        isA<Unauthenticated>().having(
+          (s) => s.error,
+          'error',
+          isA<ServerException>(),
+        ),
       ],
     );
 
@@ -764,15 +770,25 @@ void main() {
       outboxRepository = MockOutboxRepository();
       ensureDbOpenCalls = 0;
       sessionRestoredCalls = 0;
-      when(() => tokenVault.readLastSubject()).thenAnswer((_) async => 'coach-1');
+      when(() => tokenVault.readLastSubject())
+          .thenAnswer((_) async => 'coach-1');
       when(() => purgeService.purge()).thenAnswer((_) async => true);
       when(() => outboxRepository.countUnsynced()).thenAnswer((_) async => 0);
-      when(() => outboxRepository.countQuarantined(ownerSubject: any(named: 'ownerSubject')))
-          .thenAnswer((_) async => 0);
-      when(() => outboxRepository.quarantinePending(ownerSubject: any(named: 'ownerSubject')))
-          .thenAnswer((_) async => 0);
-      when(() => outboxRepository.restoreQuarantined(ownerSubject: any(named: 'ownerSubject')))
-          .thenAnswer((_) async => 0);
+      when(
+        () => outboxRepository.countQuarantined(
+          ownerSubject: any(named: 'ownerSubject'),
+        ),
+      ).thenAnswer((_) async => 0);
+      when(
+        () => outboxRepository.quarantinePending(
+          ownerSubject: any(named: 'ownerSubject'),
+        ),
+      ).thenAnswer((_) async => 0);
+      when(
+        () => outboxRepository.restoreQuarantined(
+          ownerSubject: any(named: 'ownerSubject'),
+        ),
+      ).thenAnswer((_) async => 0);
     });
 
     AuthBloc buildHardenedBloc() => AuthBloc(
@@ -802,8 +818,9 @@ void main() {
       ],
       verify: (_) {
         verifyNever(() => purgeService.purge());
-        verify(() => outboxRepository.quarantinePending(ownerSubject: 'coach-1'))
-            .called(1);
+        verify(
+          () => outboxRepository.quarantinePending(ownerSubject: 'coach-1'),
+        ).called(1);
       },
     );
 
@@ -829,7 +846,11 @@ void main() {
       expect: () => [
         isA<Unauthenticated>()
             .having((s) => s.quarantinedCount, 'quarantinedCount', 2)
-            .having((s) => s.error?.code, 'error.code', 'OFFLINE_LEASE_EXPIRED'),
+            .having(
+              (s) => s.error?.code,
+              'error.code',
+              'OFFLINE_LEASE_EXPIRED',
+            ),
       ],
       verify: (_) {
         verifyNever(() => purgeService.purge());
@@ -859,8 +880,9 @@ void main() {
         verifyNever(() => purgeService.purge());
         expect(ensureDbOpenCalls, 1);
         expect(sessionRestoredCalls, 1);
-        verify(() => outboxRepository.restoreQuarantined(ownerSubject: 'coach-1'))
-            .called(1);
+        verify(
+          () => outboxRepository.restoreQuarantined(ownerSubject: 'coach-1'),
+        ).called(1);
       },
     );
 
@@ -890,8 +912,9 @@ void main() {
           ),
         ]);
         expect(ensureDbOpenCalls, 1);
-        verify(() => outboxRepository.restoreQuarantined(ownerSubject: 'coach-2'))
-            .called(1);
+        verify(
+          () => outboxRepository.restoreQuarantined(ownerSubject: 'coach-2'),
+        ).called(1);
       },
     );
 

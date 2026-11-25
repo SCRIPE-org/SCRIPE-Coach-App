@@ -73,23 +73,22 @@ class OfflineLease {
   /// monotonic `last_seen_utc` watermark.
   ///
   /// Throws [StorageException] if persisting either key fails.
-  Future<void> renew(DateTime maxOfflineUntil, {DateTime? now}) => _guarded(
-    () async {
-      final baselineNow = (now ?? DateTime.now()).toUtc();
-      final ceiling = baselineNow.add(_maxHorizon);
-      final targetUtc = maxOfflineUntil.toUtc();
-      final boundedCutoff = targetUtc.isAfter(ceiling) ? ceiling : targetUtc;
+  Future<void> renew(DateTime maxOfflineUntil, {DateTime? now}) =>
+      _guarded(() async {
+        final baselineNow = (now ?? DateTime.now()).toUtc();
+        final ceiling = baselineNow.add(_maxHorizon);
+        final targetUtc = maxOfflineUntil.toUtc();
+        final boundedCutoff = targetUtc.isAfter(ceiling) ? ceiling : targetUtc;
 
-      await _storage.write(
-        key: _keyMaxOfflineUntil,
-        value: boundedCutoff.toIso8601String(),
-      );
-      await _storage.write(
-        key: _keyLastSeenUtc,
-        value: baselineNow.toIso8601String(),
-      );
-    },
-  );
+        await _storage.write(
+          key: _keyMaxOfflineUntil,
+          value: boundedCutoff.toIso8601String(),
+        );
+        await _storage.write(
+          key: _keyLastSeenUtc,
+          value: baselineNow.toIso8601String(),
+        );
+      });
 
   /// Renews using `now + `[defaultHorizon] (bounded by [maxHorizon]).
   Future<void> renewWithDefaultHorizon(DateTime now) =>

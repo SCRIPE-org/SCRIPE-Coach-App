@@ -185,7 +185,9 @@ class ChangePasswordBloc
       return;
     }
 
-    emit(state.copyWith(isSubmitting: true, clearError: true, isSuccess: false));
+    emit(
+      state.copyWith(isSubmitting: true, clearError: true, isSuccess: false),
+    );
     try {
       final session = await _tokenVault.readSession();
       final trimmed2fa = event.twoFactorCode?.trim();
@@ -202,9 +204,7 @@ class ChangePasswordBloc
         state.copyWith(isSubmitting: false, isSuccess: true, clearError: true),
       );
     } on AppException catch (error) {
-      emit(
-        state.copyWith(isSubmitting: false, error: error, isSuccess: false),
-      );
+      emit(state.copyWith(isSubmitting: false, error: error, isSuccess: false));
     }
   }
 }

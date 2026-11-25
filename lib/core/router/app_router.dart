@@ -70,15 +70,13 @@ GoRouter appRouter(AuthBloc authBloc, {String? appVersion}) {
       ),
       GoRoute(
         path: forceChangePasswordPath,
-        builder: (context, state) => const _OnboardingGateTemplateView(
-          isMfaEnrollment: false,
-        ),
+        builder: (context, state) =>
+            const _OnboardingGateTemplateView(isMfaEnrollment: false),
       ),
       GoRoute(
         path: mfaEnrollPath,
-        builder: (context, state) => const _OnboardingGateTemplateView(
-          isMfaEnrollment: true,
-        ),
+        builder: (context, state) =>
+            const _OnboardingGateTemplateView(isMfaEnrollment: true),
       ),
       GoRoute(
         path: lockedPath,

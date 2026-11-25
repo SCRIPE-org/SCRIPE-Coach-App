@@ -28,12 +28,10 @@ void main() {
     blocTest<PasswordRecoveryBloc, PasswordRecoveryState>(
       'requests reset OTP and loads dynamic backend password policy',
       setUp: () {
-        when(
-          () => authApi.requestPasswordReset(email: 'coach@scripe.app'),
-        ).thenAnswer((_) async {});
-        when(
-          () => authApi.getPasswordPolicy(tenantCode: null),
-        ).thenAnswer((_) async => samplePolicy);
+        when(() => authApi.requestPasswordReset(email: 'coach@scripe.app'))
+            .thenAnswer((_) async {});
+        when(() => authApi.getPasswordPolicy(tenantCode: null))
+            .thenAnswer((_) async => samplePolicy);
       },
       build: () => PasswordRecoveryBloc(authApi: authApi),
       act: (bloc) => bloc.add(

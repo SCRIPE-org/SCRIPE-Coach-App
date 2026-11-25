@@ -23,9 +23,8 @@ void main() {
     blocTest<PasswordPolicyBloc, PasswordPolicyState>(
       'emits loading then loaded when getPasswordPolicy succeeds',
       setUp: () {
-        when(
-          () => authApi.getPasswordPolicy(tenantCode: 'ahly'),
-        ).thenAnswer((_) async => policy);
+        when(() => authApi.getPasswordPolicy(tenantCode: 'ahly'))
+            .thenAnswer((_) async => policy);
       },
       build: () => PasswordPolicyBloc(authApi: authApi),
       act: (bloc) =>
@@ -39,9 +38,8 @@ void main() {
     blocTest<PasswordPolicyBloc, PasswordPolicyState>(
       'emits failure when getPasswordPolicy throws AppException',
       setUp: () {
-        when(
-          () => authApi.getPasswordPolicy(tenantCode: null),
-        ).thenThrow(const NetworkException());
+        when(() => authApi.getPasswordPolicy(tenantCode: null))
+            .thenThrow(const NetworkException());
       },
       build: () => PasswordPolicyBloc(authApi: authApi),
       act: (bloc) => bloc.add(const PasswordPolicyLoadRequested()),
@@ -69,10 +67,7 @@ void main() {
         bloc.add(const MfaSetupRequested());
         bloc.add(const MfaSetupRequested());
       },
-      expect: () => const [
-        MfaSetupLoading(),
-        MfaSetupLoaded(result),
-      ],
+      expect: () => const [MfaSetupLoading(), MfaSetupLoaded(result)],
       verify: (_) {
         verify(() => authApi.enable2fa()).called(1);
       },

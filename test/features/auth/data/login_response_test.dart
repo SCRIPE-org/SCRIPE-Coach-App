@@ -69,25 +69,31 @@ void main() {
       expect(response.availableWorkspaces, isEmpty);
     });
 
-    test('parses the 2FA-challenge body (empty tokens + twoFactorPendingToken)', () {
-      final response = LoginResponse.fromJson(_requires2faBody);
+    test(
+      'parses the 2FA-challenge body (empty tokens + twoFactorPendingToken)',
+      () {
+        final response = LoginResponse.fromJson(_requires2faBody);
 
-      expect(response.accessToken, isEmpty);
-      expect(response.refreshToken, isEmpty);
-      expect(response.requires2fa, isTrue);
-      expect(response.twoFactorPendingToken, 'pending-2fa-ticket-123');
-    });
+        expect(response.accessToken, isEmpty);
+        expect(response.refreshToken, isEmpty);
+        expect(response.requires2fa, isTrue);
+        expect(response.twoFactorPendingToken, 'pending-2fa-ticket-123');
+      },
+    );
 
-    test('parses requireMfaEnrollment and mustChangePassword flags cleanly', () {
-      final response = LoginResponse.fromJson({
-        ..._successBody,
-        'mustChangePassword': true,
-        'requireMfaEnrollment': true,
-      });
+    test(
+      'parses requireMfaEnrollment and mustChangePassword flags cleanly',
+      () {
+        final response = LoginResponse.fromJson({
+          ..._successBody,
+          'mustChangePassword': true,
+          'requireMfaEnrollment': true,
+        });
 
-      expect(response.mustChangePassword, isTrue);
-      expect(response.requireMfaEnrollment, isTrue);
-    });
+        expect(response.mustChangePassword, isTrue);
+        expect(response.requireMfaEnrollment, isTrue);
+      },
+    );
 
     test('round-trips through toJson back to the fields that matter', () {
       final response = LoginResponse.fromJson(_successBody);

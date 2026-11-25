@@ -152,8 +152,7 @@ class OutboxRepository {
   /// the backend has confirmed the operation, so it is not drained again.
   Future<void> markDone(String operationId) async {
     final db = await _requireOpenDb();
-    await (db.update(db.outboxEntries)
-          ..where((t) => t.id.equals(operationId)))
+    await (db.update(db.outboxEntries)..where((t) => t.id.equals(operationId)))
         .write(const OutboxEntriesCompanion(status: Value(OutboxStatus.done)));
   }
 
@@ -259,10 +258,11 @@ class OutboxRepository {
       if (rows.isEmpty) return 0;
 
       for (final row in rows) {
-        await (db.update(db.outboxEntries)..where((t) => t.id.equals(row.id)))
-            .write(
-              const OutboxEntriesCompanion(status: Value(OutboxStatus.pending)),
-            );
+        await (db.update(
+          db.outboxEntries,
+        )..where((t) => t.id.equals(row.id))).write(
+          const OutboxEntriesCompanion(status: Value(OutboxStatus.pending)),
+        );
       }
       return rows.length;
     });

@@ -228,9 +228,9 @@ void main() {
   group('JWT subject tracking (last_subject)', () {
     test('saveSession extracts sub from JWT and readLastSubject survives clearSession', () async {
       final backing = <String, String>{};
-      when(() => storage.read(key: any(named: 'key'))).thenAnswer(
-        (inv) async => backing[inv.namedArguments[#key] as String],
-      );
+      when(
+        () => storage.read(key: any(named: 'key')),
+      ).thenAnswer((inv) async => backing[inv.namedArguments[#key] as String]);
       when(
         () => storage.write(
           key: any(named: 'key'),
@@ -240,12 +240,15 @@ void main() {
         backing[inv.namedArguments[#key] as String] =
             inv.namedArguments[#value] as String;
       });
-      when(() => storage.delete(key: any(named: 'key'))).thenAnswer((inv) async {
-        backing.remove(inv.namedArguments[#key] as String);
-      });
+      when(() => storage.delete(key: any(named: 'key')))
+          .thenAnswer((inv) async {
+            backing.remove(inv.namedArguments[#key] as String);
+          });
 
       final payload = base64Url
-          .encode(utf8.encode(jsonEncode({'sub': 'coach-42', 'admin': 'false'})))
+          .encode(
+            utf8.encode(jsonEncode({'sub': 'coach-42', 'admin': 'false'})),
+          )
           .replaceAll('=', '');
       final jwt = 'hdr.$payload.sig';
 

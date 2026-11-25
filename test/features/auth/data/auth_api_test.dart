@@ -110,33 +110,30 @@ void main() {
       expect(thrown!.code, 'AUTH_ACCOUNT_LOCKED');
     });
 
-    test(
-      'a 2FA-required response carries requires2fa=true, empty tokens, and '
-      'twoFactorPendingToken',
-      () async {
-        final adapter = _FakeAdapter(
-          (_) async => (
-            200,
-            {
-              ..._successBody,
-              'requires2FA': true,
-              'twoFactorPendingToken': 'pending-ticket-xyz',
-              'accessToken': '',
-              'refreshToken': '',
-            },
-          ),
-        );
-        final api = _buildApi(adapter);
+    test('a 2FA-required response carries requires2fa=true, empty tokens, and '
+        'twoFactorPendingToken', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (
+          200,
+          {
+            ..._successBody,
+            'requires2FA': true,
+            'twoFactorPendingToken': 'pending-ticket-xyz',
+            'accessToken': '',
+            'refreshToken': '',
+          },
+        ),
+      );
+      final api = _buildApi(adapter);
 
-        final response = await api.login(
-          const LoginRequest(username: 'coach1', password: 'secret'),
-        );
+      final response = await api.login(
+        const LoginRequest(username: 'coach1', password: 'secret'),
+      );
 
-        expect(response.requires2fa, isTrue);
-        expect(response.twoFactorPendingToken, 'pending-ticket-xyz');
-        expect(response.accessToken, isEmpty);
-      },
-    );
+      expect(response.requires2fa, isTrue);
+      expect(response.twoFactorPendingToken, 'pending-ticket-xyz');
+      expect(response.accessToken, isEmpty);
+    });
 
     test('a 200 with an empty body throws ServerException instead of an '
         'untyped DateTime.parse crash (LoginResponse.accessExpiresAt is '
@@ -374,18 +371,25 @@ void main() {
       },
     );
 
-    test('requestPasswordReset POSTs /auth/user/request-password-reset', () async {
-      final adapter = _FakeAdapter(
-        (_) async => (202, {'message': 'If that email exists, a code was sent'}),
-      );
-      final api = _buildApi(adapter);
+    test(
+      'requestPasswordReset POSTs /auth/user/request-password-reset',
+      () async {
+        final adapter = _FakeAdapter(
+          (_) async =>
+              (202, {'message': 'If that email exists, a code was sent'}),
+        );
+        final api = _buildApi(adapter);
 
-      await api.requestPasswordReset(email: 'coach@scripe.app');
+        await api.requestPasswordReset(email: 'coach@scripe.app');
 
-      expect(adapter.requests.single.method, 'POST');
-      expect(adapter.requests.single.path, '/auth/user/request-password-reset');
-      expect(adapter.requests.single.data, {'email': 'coach@scripe.app'});
-    });
+        expect(adapter.requests.single.method, 'POST');
+        expect(
+          adapter.requests.single.path,
+          '/auth/user/request-password-reset',
+        );
+        expect(adapter.requests.single.data, {'email': 'coach@scripe.app'});
+      },
+    );
 
     test('resetPassword POSTs /auth/user/reset-password', () async {
       final adapter = _FakeAdapter(
@@ -408,40 +412,34 @@ void main() {
       });
     });
 
-    test(
-      'changePassword POSTs /auth/user/change-password and returns rotated '
-      'LoginResponse',
-      () async {
-        final adapter = _FakeAdapter((_) async => (200, _successBody));
-        final api = _buildApi(adapter);
+    test('changePassword POSTs /auth/user/change-password and returns rotated '
+        'LoginResponse', () async {
+      final adapter = _FakeAdapter((_) async => (200, _successBody));
+      final api = _buildApi(adapter);
 
-        final response = await api.changePassword(
-          currentPassword: 'old',
-          newPassword: 'new',
-          twoFactorCode: '123456',
-          refreshToken: 'refresh-1',
-        );
+      final response = await api.changePassword(
+        currentPassword: 'old',
+        newPassword: 'new',
+        twoFactorCode: '123456',
+        refreshToken: 'refresh-1',
+      );
 
-        expect(adapter.requests.single.path, '/auth/user/change-password');
-        expect(adapter.requests.single.data, {
-          'currentPassword': 'old',
-          'newPassword': 'new',
-          'twoFactorCode': '123456',
-          'refreshToken': 'refresh-1',
-        });
-        expect(response.accessToken, 'access-abc');
-      },
-    );
+      expect(adapter.requests.single.path, '/auth/user/change-password');
+      expect(adapter.requests.single.data, {
+        'currentPassword': 'old',
+        'newPassword': 'new',
+        'twoFactorCode': '123456',
+        'refreshToken': 'refresh-1',
+      });
+      expect(response.accessToken, 'access-abc');
+    });
 
     test(
       'forceChangePassword POSTs /auth/user/force-change-password and returns '
       'LoginResponse',
       () async {
         final adapter = _FakeAdapter(
-          (_) async => (
-            200,
-            {..._successBody, 'requireMfaEnrollment': true},
-          ),
+          (_) async => (200, {..._successBody, 'requireMfaEnrollment': true}),
         );
         final api = _buildApi(adapter);
 

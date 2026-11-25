@@ -62,10 +62,7 @@ final class Authenticating extends AuthState {
 /// without re-entering their credentials -- a 2FA failure stays on this
 /// state rather than bouncing back to [Unauthenticated].
 final class Requires2FA extends AuthState {
-  const Requires2FA({
-    required this.twoFactorPendingToken,
-    this.error,
-  });
+  const Requires2FA({required this.twoFactorPendingToken, this.error});
 
   final String twoFactorPendingToken;
   final AppException? error;
@@ -93,10 +90,7 @@ final class MustChangePassword extends AuthState {
 /// succeeds so a transient refresh failure only retries the token refresh
 /// rather than re-confirming an already-enabled factor.
 final class RequiresMfaEnrollment extends AuthState {
-  const RequiresMfaEnrollment({
-    this.confirmationCompleted = false,
-    this.error,
-  });
+  const RequiresMfaEnrollment({this.confirmationCompleted = false, this.error});
 
   final bool confirmationCompleted;
   final AppException? error;
