@@ -1,4 +1,5 @@
 import 'package:scripe_coach/core/db/app_database.dart';
+import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/errors/result.dart';
 
 /// The seam between [OutboxWorker] and whatever actually talks to the
@@ -34,22 +35,21 @@ abstract class SyncService {
   Future<bool> isSessionValid();
 }
 
-/// Does nothing: reports every batch as successfully pushed and every
-/// session as valid. Stands in for the real HTTP sync service until Phase
-/// 2D wires one up, so [OutboxWorker] and its DI wiring (Task 20) have a
-/// concrete [SyncService] to run against in the meantime.
+/// Placeholder registered until the real HTTP adapter is available.
 ///
-/// Not suitable for anything beyond local skeleton wiring -- reporting
-/// every push as a [Success] means an outbox entry gets marked `done`
-/// without ever having reached a backend. Do not use this past the
-/// skeleton phase.
+/// It deliberately fails closed: queued mutations stay pending, and callers
+/// cannot mistake the absence of a backend adapter for a successful sync.
 class NoopSyncService implements SyncService {
   const NoopSyncService();
 
   @override
-  Future<Result<void>> pushBatch(List<OutboxEntry> ops) async =>
-      const Success(null);
+  Future<Result<void>> pushBatch(List<OutboxEntry> ops) async => const Failure(
+    UnknownException(
+      code: 'SYNC_NOT_CONFIGURED',
+      debugMessage: 'No backend sync adapter is configured.',
+    ),
+  );
 
   @override
-  Future<bool> isSessionValid() async => true;
+  Future<bool> isSessionValid() async => false;
 }

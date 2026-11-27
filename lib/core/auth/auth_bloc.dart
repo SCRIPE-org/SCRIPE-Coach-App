@@ -245,9 +245,16 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     emit(const Unauthenticated());
   }
 
-  Future<void> _saveSession(LoginResponse response) => _tokenVault.saveSession(
-    accessToken: response.accessToken,
-    refreshToken: response.refreshToken,
-    accessExpiresAt: response.accessExpiresAt,
-  );
+  Future<void> _saveSession(LoginResponse response) async {
+    // Establish the offline boundary before persisting credentials or
+    // exposing an authenticated state. `OfflineLease.check()` treats an
+    // absent cutoff as active, so allowing this write to fail while keeping
+    // the session would create an unbounded offline session.
+    await _offlineLease.renewWithDefaultHorizon(DateTime.now());
+    await _tokenVault.saveSession(
+      accessToken: response.accessToken,
+      refreshToken: response.refreshToken,
+      accessExpiresAt: response.accessExpiresAt,
+    );
+  }
 }
