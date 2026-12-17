@@ -1,5 +1,7 @@
 # SCRIPE Coach App
 
+[![License: Proprietary](https://img.shields.io/badge/License-Proprietary-111827.svg)](./LICENSE)
+
 Flutter client for SCRIPE coaches — part of the SCRIPE Sports Operations OS product family
 (`SCRIPE Football Intelligence`, see the master blueprint stack in the root `SCRIPE` repo).
 
@@ -156,3 +158,14 @@ review is mandatory for any screen or widget change. Before merging UI changes, 
 - [ ] Full re-layout on runtime locale switch: no stale LTR-only positioning left over
       from before the switch (see
       `test/app/scripe_coach_app_test.dart` for the automated version of this check).
+
+---
+
+## Governance & Licensing
+
+**Proprietary & Confidential** — Copyright (c) 2025-2026 SCRIPE. All rights reserved.  
+This repository is closed-source commercial software; see [LICENSE](./LICENSE) for full terms.
+
+- [Security Policy](./SECURITY.md)
+- [Contributing Guide](./CONTRIBUTING.md)
+- [Engineering Code of Conduct](./CODE_OF_CONDUCT.md)
