@@ -30,7 +30,7 @@ import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 /// The brief only requires it for `LoginSubmitted` (ordinary double-tap
 /// protection). `TwoFactorSubmitted` gets the same transformer for a
 /// sharper reason: a resent TOTP/backup code is not idempotent on this
-/// backend -- `VerifyUser2FACommandHandler` rejects a replayed code with
+/// backend -- `VerifyCustomerAccount2FACommandHandler` rejects a replayed code with
 /// `2FA_CODE_ALREADY_USED` (see `AuthApi.submit2fa`'s doc comment). Without
 /// `droppable()`, a double-tap on the 2FA submit button would send the same
 /// code twice concurrently and could turn a *correct* code into a

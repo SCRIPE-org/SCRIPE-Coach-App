@@ -275,16 +275,16 @@ project's own architecture spec assumed a 6-branch state machine (2FA, workspace
 must-change-password, subscription grace, locked, authenticated), based on a research pass
 that read the Identity module's *admin* login flow. That assumption was **wrong for coaches**
 — traced twice, independently, against the real backend source
-(`UserAuthController` → `UserLoginCommandHandler`/`VerifyUser2FACommandHandler` →
+(`CustomerAccountAuthController` → `CustomerAccountLoginCommandHandler`/`VerifyCustomerAccount2FACommandHandler` →
 `TokenResponse`): `mustChangePassword`, `subscriptionStatus`, `requiresWorkspaceSelection`
 exist on the shared response DTO but are set **only** by admin-side handlers — zero
 coach-side assignment sites anywhere in the backend. `isLocked`/`isDisabled` don't exist as
 response fields at all. A coach has exactly one tenant, always.
 
 Real coach auth surface:
-- `POST /auth/user/login` → success (tokens) | `Requires2FA: true` (empty tokens) | 401 with
+- `POST /auth/customer-account/login` → success (tokens) | `Requires2FA: true` (empty tokens) | 401 with
   `errorCode` ∈ `AUTH_INVALID_CREDENTIALS | AUTH_ACCOUNT_LOCKED | AUTH_ACCOUNT_DEACTIVATED`.
-- `POST /auth/user/2fa/verify` → success | 422 with `errorCode` ∈
+- `POST /auth/customer-account/2fa/verify` → success | 422 with `errorCode` ∈
   `2FA_INVALID_CODE | 2FA_CODE_ALREADY_USED | 2FA_NOT_ENABLED`.
 - `AuthBloc` states: `AuthUnknown → Unauthenticated({error}) → Authenticating → Requires2FA →
   Authenticated`. A failed login/2FA attempt does **not** produce a new state — it carries a

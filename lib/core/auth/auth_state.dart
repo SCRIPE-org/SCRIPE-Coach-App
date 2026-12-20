@@ -51,7 +51,7 @@ final class Authenticating extends AuthState {
 /// `requires2FA: true` and issued no tokens. [username] and [password] are
 /// the credentials that got here -- carried on the *state*, not stashed in
 /// a private field on `AuthBloc`, so that verifying the second factor
-/// (`VerifyUser2FACommandHandler` re-validates the password alongside the
+/// (`VerifyCustomerAccount2FACommandHandler` re-validates the password alongside the
 /// code -- see `AuthApi.submit2fa`'s doc comment) never depends on mutable
 /// bloc-instance state a test can't see or seed directly.
 ///

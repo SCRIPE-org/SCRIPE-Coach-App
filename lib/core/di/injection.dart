@@ -186,7 +186,7 @@ Future<void> configureDependencies(
   //
   //   - `_refreshDio` -- would be a literal no-op. `RetryInterceptor` only
   //     ever retries `GET`/`HEAD`, and the refresh call is a `POST`
-  //     (`/auth/user/refresh`), so the interceptor would pass it through
+  //     (`/auth/customer-account/refresh`), so the interceptor would pass it through
   //     untouched 100% of the time. Attaching it would only mislead a future
   //     reader into believing refresh is retried when it is not.
   //

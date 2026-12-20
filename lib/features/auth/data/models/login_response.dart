@@ -2,45 +2,9 @@ import 'package:json_annotation/json_annotation.dart';
 
 part 'login_response.g.dart';
 
-/// Mirrors the real backend response DTO
-/// (`Identity.Application.DTOs.Auth.TokenResponse`,
-/// `SCRIPE-Backend/src/Modules/Identity/Identity.Application/DTOs/Auth/TokenResponse.cs:6-45`),
-/// returned as-is (200 OK) by every coach-facing auth endpoint that issues
-/// tokens: `POST /auth/user/login`, `POST /auth/user/2fa/verify`, and
-/// `POST /auth/user/refresh` (`UserAuthController.cs:44-58`, `393-402`,
-/// `295-308`).
-///
-/// `TokenResponse` is **shared** between the coach (`User`) and admin auth
-/// flows -- every field below is real and genuinely present on the wire.
-/// But three coach-side handlers were read in full
-/// (`UserLoginCommandHandler.Handle`, `VerifyUser2FACommandHandler.Handle`,
-/// and the `User` branch of `RefreshTokenCommandHandler.Handle`) and none
-/// of them ever set [mustChangePassword], [subscriptionStatus],
-/// [gracePhase], [requiresWorkspaceSelection], or [availableWorkspaces] --
-/// those five are populated only by the *admin* login/refresh/2FA/SSO
-/// handlers (`AdminLoginCommandHandler`, `Verify2FACommandHandler`,
-/// `RefreshTokenCommandHandler`'s `Admin` branch, `ProcessOidcCallbackCommand`,
-/// `AuthenticateExternalSamlUserCommand`, ...) and by the `MustChangePassword`
-/// flag that only exists on the `Admin` entity, never on `User`. For a
-/// coach login these five fields are present-but-always-false/null today --
-/// modeled here (rather than dropped) so this DTO stays wire-accurate if
-/// the backend ever does grow a coach equivalent, but callers (`AuthBloc`,
-/// Task 14) should not expect to ever observe them non-default from this
-/// endpoint family as things stand. See task-13-report.md for the full
-/// evidence trail.
-///
-/// Two fields the brief assumed exist on this DTO do not, on the real
-/// backend, and are deliberately **not** modeled:
-///
-/// - `isLocked` / `isDisabled` at the top level: a locked or deactivated
-///   *account* never reaches a 200 response at all -- both are HTTP 401s
-///   with `errorCode` `AUTH_ACCOUNT_LOCKED` / `AUTH_ACCOUNT_DEACTIVATED`
-///   (`Core.Application.Localization.ErrorCodes.cs:26,233`), which
-///   `AuthApi` surfaces as a thrown `UnauthorizedException(code: ...)`
-///   (via `ErrorMapper`), not a boolean on this class.
-/// - `subscriptionGrace: bool`: the real field is `gracePhase: string?`
-///   (`Warning`/`Reduced`/`Fallback`/`Expired`, or absent). Callers that
-///   want a boolean should test `gracePhase != null`.
+/// Shared TokenResponse returned by CustomerAccountAuthController on login,
+/// second-factor verification and refresh. An outstanding second factor
+/// produces empty tokens. Locked or disabled accounts return HTTP errors.
 @JsonSerializable()
 class LoginResponse {
   const LoginResponse({

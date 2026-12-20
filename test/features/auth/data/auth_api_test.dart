@@ -58,7 +58,7 @@ const _successBody = <String, dynamic>{
 
 void main() {
   group('AuthApi.login', () {
-    test('POSTs /auth/user/login with the LoginRequest shape and parses the '
+    test('POSTs /auth/customer-account/login with the LoginRequest shape and parses the '
         'response', () async {
       final adapter = _FakeAdapter((_) async => (200, _successBody));
       final api = _buildApi(adapter);
@@ -72,7 +72,7 @@ void main() {
       );
 
       expect(adapter.requests, hasLength(1));
-      expect(adapter.requests.single.path, '/auth/user/login');
+      expect(adapter.requests.single.path, '/auth/customer-account/login');
       expect(adapter.requests.single.method, 'POST');
       expect(adapter.requests.single.data, {
         'username': 'coach1',
@@ -160,27 +160,33 @@ void main() {
   });
 
   group('AuthApi.submit2fa', () {
-    test('POSTs /auth/user/2fa/verify with identifier/password/code', () async {
-      final adapter = _FakeAdapter((_) async => (200, _successBody));
-      final api = _buildApi(adapter);
+    test(
+      'POSTs /auth/customer-account/2fa/verify with identifier/password/code',
+      () async {
+        final adapter = _FakeAdapter((_) async => (200, _successBody));
+        final api = _buildApi(adapter);
 
-      final response = await api.submit2fa(
-        identifier: 'coach1',
-        password: 'secret',
-        code: '123456',
-      );
+        final response = await api.submit2fa(
+          identifier: 'coach1',
+          password: 'secret',
+          code: '123456',
+        );
 
-      expect(adapter.requests.single.path, '/auth/user/2fa/verify');
-      expect(adapter.requests.single.data, {
-        'identifier': 'coach1',
-        'password': 'secret',
-        'code': '123456',
-      });
-      expect(response.accessToken, 'access-abc');
-    });
+        expect(
+          adapter.requests.single.path,
+          '/auth/customer-account/2fa/verify',
+        );
+        expect(adapter.requests.single.data, {
+          'identifier': 'coach1',
+          'password': 'secret',
+          'code': '123456',
+        });
+        expect(response.accessToken, 'access-abc');
+      },
+    );
 
     // Real codes from Core.Application/Localization/ErrorCodes.cs (verified
-    // against VerifyUser2FACommandHandler.cs, which returns Error.Validation
+    // against VerifyCustomerAccount2FACommandHandler.cs, which returns Error.Validation
     // -- 422 -- for all three): TwoFactorInvalidCode = "2FA_INVALID_CODE"
     // (line 193), TwoFactorCodeAlreadyUsed = "2FA_CODE_ALREADY_USED" (line
     // 202), TwoFactorNotEnabled = "2FA_NOT_ENABLED" (line 187). Not
@@ -242,37 +248,34 @@ void main() {
       expect(thrown!.code, '2FA_CODE_ALREADY_USED');
     });
 
-    test(
-      '2FA_NOT_ENABLED throws when the account\'s 2FA was disabled between '
-      'the initial login and this call (VerifyUser2FACommandHandler.cs:64-71)',
-      () async {
-        final adapter = _FakeAdapter(
-          (_) async => (
-            422,
-            {
-              'statusCode': 422,
-              'errorCode': '2FA_NOT_ENABLED',
-              'message': '2FA is not enabled',
-            },
-          ),
+    test('2FA_NOT_ENABLED throws when the account\'s 2FA was disabled between '
+        'the initial login and this call (VerifyCustomerAccount2FACommandHandler.cs:64-71)', () async {
+      final adapter = _FakeAdapter(
+        (_) async => (
+          422,
+          {
+            'statusCode': 422,
+            'errorCode': '2FA_NOT_ENABLED',
+            'message': '2FA is not enabled',
+          },
+        ),
+      );
+      final api = _buildApi(adapter);
+
+      AppException? thrown;
+      try {
+        await api.submit2fa(
+          identifier: 'coach1',
+          password: 'secret',
+          code: '123456',
         );
-        final api = _buildApi(adapter);
+      } on AppException catch (e) {
+        thrown = e;
+      }
 
-        AppException? thrown;
-        try {
-          await api.submit2fa(
-            identifier: 'coach1',
-            password: 'secret',
-            code: '123456',
-          );
-        } on AppException catch (e) {
-          thrown = e;
-        }
-
-        expect(thrown, isA<ValidationException>());
-        expect(thrown!.code, '2FA_NOT_ENABLED');
-      },
-    );
+      expect(thrown, isA<ValidationException>());
+      expect(thrown!.code, '2FA_NOT_ENABLED');
+    });
 
     test('a 200 with a malformed body (missing expiresAt) throws '
         'ServerException instead of an untyped parse crash', () async {
@@ -298,7 +301,7 @@ void main() {
 
   group('AuthApi.logout', () {
     test(
-      'POSTs /auth/user/logout with the refresh token and returns',
+      'POSTs /auth/customer-account/logout with the refresh token and returns',
       () async {
         final adapter = _FakeAdapter(
           (_) async => (204, const <String, dynamic>{}),
@@ -307,7 +310,7 @@ void main() {
 
         await api.logout('refresh-abc');
 
-        expect(adapter.requests.single.path, '/auth/user/logout');
+        expect(adapter.requests.single.path, '/auth/customer-account/logout');
         expect(adapter.requests.single.data, {'refreshToken': 'refresh-abc'});
       },
     );

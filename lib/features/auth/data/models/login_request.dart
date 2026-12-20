@@ -17,7 +17,7 @@ part 'login_request.g.dart';
 /// Two deliberate departures from a generic "login form" DTO, both because
 /// the backend genuinely has no other shape to bind to:
 ///
-/// - The field is `username`, not `email`. `UserLoginCommandHandler.Handle`
+/// - The field is `username`, not `email`. `CustomerAccountLoginCommandHandler.Handle`
 ///   resolves it via `IUserRepository.GetByUsernameOrEmailAsync`, so an
 ///   email address works too -- it is just not a separate field.
 /// - There is a single free-form `deviceInfo` string, not a `deviceId` /

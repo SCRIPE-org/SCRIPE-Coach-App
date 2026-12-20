@@ -4,8 +4,8 @@ import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 
 /// Captured-shape fixtures for `Identity.Application.DTOs.Auth.TokenResponse`
 /// (`SCRIPE-Backend/src/Modules/Identity/Identity.Application/DTOs/Auth/TokenResponse.cs`),
-/// as actually returned by `POST /auth/user/login`
-/// (`UserAuthController.cs:39-58`) once serialized through the API's camelCase
+/// as actually returned by `POST /auth/customer-account/login`
+/// (`CustomerAccountAuthController.cs`) once serialized through the API's camelCase
 /// `JsonSerializerOptions` (`ServiceExtensions.cs`) with
 /// `AppJsonContext`'s `DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull`
 /// (`AppJsonContext.cs:18-21`) -- every null reference-typed property
@@ -14,7 +14,7 @@ import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 /// non-null default bool/string (requires2FA, mustChangePassword,
 /// defaultRedirectPath, ...) is always present even at its default value.
 ///
-/// This is what `UserLoginCommandHandler.Handle` (Handler.cs:128-133) emits
+/// This is what `CustomerAccountLoginCommandHandler.Handle` (Handler.cs:128-133) emits
 /// on a normal successful coach login: only the token trio,
 /// `requiresWorkspaceSelection`/`mustChangePassword` present-but-false
 /// (never set true anywhere in the coach login path), and no
@@ -30,7 +30,7 @@ const _successBody = <String, dynamic>{
   'defaultRedirectPath': '/',
 };
 
-/// The 2FA-challenge shape `UserLoginCommandHandler.Handle` returns
+/// The 2FA-challenge shape `CustomerAccountLoginCommandHandler.Handle` returns
 /// (Handler.cs:97-104) when `user.IsTwoFactorEnabled`: empty (not null,
 /// not omitted -- `TokenResponse.AccessToken`/`RefreshToken` are
 /// non-nullable `string`) token fields and `requires2FA: true`.
