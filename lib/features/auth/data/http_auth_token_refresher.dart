@@ -5,8 +5,8 @@ import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/network/error_mapper.dart';
 import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 
-/// Real HTTP implementation of [AuthTokenRefresher]: `POST /auth/user/refresh`
-/// (`UserAuthController.cs`) on a bare [Dio] carrying none of [ApiClient]'s
+/// Sends `POST /auth/customer-account/refresh` for [AuthTokenRefresher].
+/// Uses a bare [Dio] without [ApiClient]'s
 /// interceptors -- see [AuthTokenRefresher]'s doc comment for why (a
 /// refresh call routed back through `AuthInterceptor`/`RefreshInterceptor`
 /// would recurse into itself and, separately, deadlock
@@ -42,7 +42,7 @@ class HttpAuthTokenRefresher implements AuthTokenRefresher {
     final Response<Map<String, dynamic>> response;
     try {
       response = await _dio.post<Map<String, dynamic>>(
-        '/auth/user/refresh',
+        '/auth/customer-account/refresh',
         data: {'refreshToken': session.refreshToken},
       );
     } on DioException catch (error) {

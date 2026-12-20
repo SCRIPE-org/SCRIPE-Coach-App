@@ -70,7 +70,7 @@ void main() {
 
       final tokens = await refresher.refresh();
 
-      expect(adapter.requests.single.path, '/auth/user/refresh');
+      expect(adapter.requests.single.path, '/auth/customer-account/refresh');
       expect(adapter.requests.single.data, {
         'refreshToken': 'session-refresh-token',
       });
