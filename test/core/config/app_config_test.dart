@@ -27,6 +27,24 @@ void main() {
       expect(config.isProd, isFalse);
     });
 
+    for (final url in [
+      'http://api.test/api/v1',
+      '/api/v1',
+      'https:///api',
+      'https://coach@api.test',
+    ]) {
+      test('rejects unsafe API base $url before client creation', () {
+        expect(
+          () => AppConfig.validated(
+            apiBaseUrl: url,
+            flavor: 'dev',
+            buildFlavor: 'dev',
+          ),
+          throwsStateError,
+        );
+      });
+    }
+
     test('throws when API_BASE_URL is missing (empty)', () {
       // The failure this closes: `String.fromEnvironment` cannot report
       // "not defined", so a forgotten --dart-define-from-file used to boot

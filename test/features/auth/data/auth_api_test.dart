@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/network/api_client.dart';
 import 'package:scripe_coach/features/auth/data/auth_api.dart';
+import 'package:scripe_coach/features/auth/data/customer_session_response.dart';
 import 'package:scripe_coach/features/auth/data/models/login_request.dart';
 
 /// Records every request it sees and answers with a canned status/body --
@@ -59,6 +60,25 @@ const _successBody = <String, dynamic>{
 };
 
 void main() {
+  test('rejects HTTP and cross-origin sessions even with JSON tokens', () {
+    for (final redirected in [false, true]) {
+      final response = Response<Map<String, dynamic>>(
+        requestOptions: RequestOptions(
+          path: redirected ? 'https://api.test/login' : 'http://api.test/login',
+        ),
+        redirects: [
+          if (redirected)
+            RedirectRecord(303, 'GET', Uri.parse('https://other.test/login')),
+        ],
+        data: _successBody,
+      );
+      expect(
+        () => decodeCustomerSession(response),
+        throwsA(isA<ServerException>()),
+      );
+    }
+  });
+
   group('AuthApi.login', () {
     test(
       'reads the customer session cookie on login and MFA completion',

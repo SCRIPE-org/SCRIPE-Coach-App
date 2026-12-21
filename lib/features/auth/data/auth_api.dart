@@ -22,16 +22,10 @@ class AuthApi {
   Future<LoginResponse> login(LoginRequest request) =>
       _post('/auth/customer-account/login', request.toJson());
 
-  /// `POST /auth/customer-account/2fa/verify` (`CustomerAccountAuthController.cs`), backed by
-  /// `Verify2FARequest` (`TwoFactorDtos.cs`: `record Verify2FARequest(string
-  /// Identifier, string Password, string Code, string? TenantId = null)`).
-  ///
-  /// Re-sends [identifier] (username or email) and [password] alongside
-  /// [code] -- `VerifyCustomerAccount2FACommandHandler.Handle` re-validates the
-  /// credentials before checking the TOTP/backup code ("Prevent probing"),
-  /// so this is not a code-only call. `tenantId` is an admin-multi-tenant
-  /// parameter with no coach equivalent (see class doc) and is not exposed
-  /// here.
+  /// `POST /auth/customer-account/2fa/verify` uses the password flow from
+  /// `DTOs/Auth/Verify2FARequest.cs`. The handler revalidates [identifier]
+  /// and [password] before checking [code]. Coach omits the optional tenant
+  /// and passwordless ticket fields.
   Future<LoginResponse> submit2fa({
     required String identifier,
     required String password,
