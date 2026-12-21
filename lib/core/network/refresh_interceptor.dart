@@ -125,13 +125,36 @@ class RefreshInterceptor extends QueuedInterceptor {
   /// The single in-flight refresh, or `null` when none is running. See
   /// [_refreshOnce] for the assignment ordering this field depends on.
   Future<SessionTokens>? _inFlight;
+  int _logoutGeneration = 0;
+  bool _loggingOut = false;
+
+  /// Drain the current rotation before reading the token to revoke. Keep
+  /// further 401s from starting another rotation until local clearing ends.
+  Future<void> duringLogout(Future<void> Function() revokeAndClear) async {
+    if (_loggingOut) return;
+    _loggingOut = true;
+    _logoutGeneration++;
+    try {
+      try {
+        await _inFlight;
+      } catch (_) {
+        // The original request handles refresh failure. Logout must still clear.
+      }
+      await revokeAndClear();
+    } finally {
+      _loggingOut = false;
+    }
+  }
 
   @override
   Future<void> onError(
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    if (err.response?.statusCode != 401) {
+    final generation = _logoutGeneration;
+    if (_loggingOut ||
+        err.requestOptions.extra['customerSessionRequest'] == true ||
+        err.response?.statusCode != 401) {
       handler.next(err);
       return;
     }
@@ -159,7 +182,7 @@ class RefreshInterceptor extends QueuedInterceptor {
     }
 
     final session = await _vault.readSession();
-    if (session == null) {
+    if (session == null || _loggingOut || generation != _logoutGeneration) {
       // No session left to refresh: either the vault failed to decrypt (it
       // reports that as "logged out" by design) or an earlier 401 in this
       // same burst already hard-logged us out. Passing through keeps the
@@ -184,6 +207,10 @@ class RefreshInterceptor extends QueuedInterceptor {
       return;
     }
 
+    if (_loggingOut || generation != _logoutGeneration) {
+      handler.next(err);
+      return;
+    }
     await _replay(err, refreshed.accessToken, handler);
   }
 

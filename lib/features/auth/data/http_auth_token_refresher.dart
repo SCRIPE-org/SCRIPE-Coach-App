@@ -3,7 +3,7 @@ import 'package:scripe_coach/core/auth/auth_token_refresher.dart';
 import 'package:scripe_coach/core/auth/token_vault.dart';
 import 'package:scripe_coach/core/errors/app_exception.dart';
 import 'package:scripe_coach/core/network/error_mapper.dart';
-import 'package:scripe_coach/features/auth/data/models/login_response.dart';
+import 'package:scripe_coach/features/auth/data/customer_session_response.dart';
 
 /// Sends `POST /auth/customer-account/refresh` for [AuthTokenRefresher].
 /// Uses a bare [Dio] without [ApiClient]'s
@@ -55,22 +55,7 @@ class HttpAuthTokenRefresher implements AuthTokenRefresher {
       throw ErrorMapper.map(error);
     }
 
-    final LoginResponse body;
-    try {
-      body = LoginResponse.fromJson(response.data ?? const <String, dynamic>{});
-    } catch (error) {
-      // A 200 with a missing/malformed body (e.g. no `expiresAt`) is a
-      // backend contract violation, not a transport failure -- `on
-      // DioException` above never fires for it. `RefreshInterceptor` only
-      // ever treats `UnauthorizedException` as a hard logout (everything
-      // else is transient-and-retryable-next-time), so this must not be an
-      // `UnauthorizedException` -- a malformed body proves nothing about
-      // the refresh token's validity.
-      throw ServerException(
-        debugMessage: 'Malformed refresh response body: $error',
-      );
-    }
-
+    final body = decodeCustomerSession(response);
     return SessionTokens(
       accessToken: body.accessToken,
       refreshToken: body.refreshToken,

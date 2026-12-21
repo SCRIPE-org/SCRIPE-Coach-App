@@ -11,7 +11,8 @@ import 'package:scripe_coach/features/auth/data/http_auth_token_refresher.dart';
 class MockTokenVault extends Mock implements TokenVault {}
 
 class _FakeAdapter implements HttpClientAdapter {
-  _FakeAdapter(this._handler);
+  _FakeAdapter(this._handler, {this.cookies = const []});
+  final List<String> cookies;
 
   final Future<(int, Map<String, dynamic>)> Function(RequestOptions options)
   _handler;
@@ -30,6 +31,7 @@ class _FakeAdapter implements HttpClientAdapter {
       status,
       headers: <String, List<String>>{
         Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+        if (cookies.isNotEmpty) "set-cookie": cookies,
       },
     );
   }
@@ -50,6 +52,27 @@ void main() {
 
   setUp(() {
     vault = MockTokenVault();
+  });
+
+  test('returns the rotated token from Set-Cookie and rejects an incomplete rotation', () async {
+    when(() => vault.readSession()).thenAnswer(
+      (_) async => SessionTokens(
+        accessToken: 'old',
+        refreshToken: 'before',
+        accessExpiresAt: DateTime.utc(2026),
+      ),
+    );
+    final body = Map<String, dynamic>.of(_refreshedBody)
+      ..remove('refreshToken');
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = _FakeAdapter(
+        (_) async => (200, body),
+        cookies: ['scripe_refresh_token=next%2B%3D; Secure; HttpOnly; Path=/'],
+      );
+    final refresher = HttpAuthTokenRefresher(dio: dio, vault: vault);
+    expect((await refresher.refresh()).refreshToken, 'next+=');
+    dio.httpClientAdapter = _FakeAdapter((_) async => (200, body));
+    await expectLater(refresher.refresh(), throwsA(isA<ServerException>()));
   });
 
   test(

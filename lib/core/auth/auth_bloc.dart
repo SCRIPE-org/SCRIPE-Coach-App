@@ -61,13 +61,14 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     required this._tokenVault,
     required this._purgeService,
     required this._offlineLease,
+    this._duringLogout,
   }) : super(const AuthUnknown()) {
     on<AppStarted>(_onAppStarted, transformer: droppable());
     on<LoginSubmitted>(_onLoginSubmitted, transformer: droppable());
     on<TwoFactorSubmitted>(_onTwoFactorSubmitted, transformer: droppable());
     on<SessionExpired>(_onSessionExpired);
     on<SessionRevoked>(_onSessionRevoked);
-    on<LogoutRequested>(_onLogoutRequested);
+    on<LogoutRequested>(_onLogoutRequested, transformer: droppable());
     on<AccountDeactivated>(_onAccountDeactivated, transformer: droppable());
   }
 
@@ -75,6 +76,7 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
   final TokenVault _tokenVault;
   final PurgeService _purgeService;
   final OfflineLease _offlineLease;
+  final Future<void> Function(Future<void> Function())? _duringLogout;
 
   /// Restores whatever session is already on disk -- and, **as part of the
   /// same handler, before ever emitting [Authenticated]**, checks whether
@@ -220,6 +222,16 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     LogoutRequested event,
     Emitter<AuthState> emit,
   ) async {
+    final coordinate = _duringLogout;
+    if (coordinate == null) {
+      await _revokeAndClear();
+    } else {
+      await coordinate(_revokeAndClear);
+    }
+    emit(const Unauthenticated());
+  }
+
+  Future<void> _revokeAndClear() async {
     final session = await _tokenVault.readSession();
     if (session != null) {
       try {
@@ -234,7 +246,6 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     // a voluntary logout removes this device's session, it does not
     // crypto-shred the local database the way AccountDeactivated does.
     await _tokenVault.clearSession();
-    emit(const Unauthenticated());
   }
 
   Future<void> _onAccountDeactivated(

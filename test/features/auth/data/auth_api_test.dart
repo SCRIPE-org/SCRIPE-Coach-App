@@ -13,7 +13,8 @@ import 'package:scripe_coach/features/auth/data/models/login_request.dart';
 /// local per this file's existing convention (`MockTokenVault` etc. are
 /// duplicated per test file across this suite rather than shared).
 class _FakeAdapter implements HttpClientAdapter {
-  _FakeAdapter(this._handler);
+  _FakeAdapter(this._handler, {this.cookies = const []});
+  final List<String> cookies;
 
   final Future<(int, Map<String, dynamic>)> Function(RequestOptions options)
   _handler;
@@ -32,6 +33,7 @@ class _FakeAdapter implements HttpClientAdapter {
       status,
       headers: <String, List<String>>{
         Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+        if (cookies.isNotEmpty) "set-cookie": cookies,
       },
     );
   }
@@ -58,6 +60,82 @@ const _successBody = <String, dynamic>{
 
 void main() {
   group('AuthApi.login', () {
+    test(
+      'reads the customer session cookie on login and MFA completion',
+      () async {
+        final body = Map<String, dynamic>.of(_successBody)
+          ..remove('refreshToken');
+        final adapter = _FakeAdapter(
+          (_) async => (200, body),
+          cookies: [
+            'scripe.oidc.session=; max-age=0; path=/; secure; httponly',
+            'scripe_refresh_token=abc%2B%2F%3D; path=/; secure; samesite=lax; httponly',
+          ],
+        );
+        final api = _buildApi(adapter);
+        final login = await api.login(
+          const LoginRequest(username: 'coach', password: 'test'),
+        );
+        final verified = await api.submit2fa(
+          identifier: 'coach',
+          password: 'test',
+          code: '123456',
+        );
+        expect(login.refreshToken, 'abc+/=');
+        expect(verified.refreshToken, 'abc+/=');
+        expect(body.containsKey('refreshToken'), isFalse);
+      },
+    );
+
+    test(
+      'rejects incomplete or ambiguous sessions without exposing cookie values',
+      () async {
+        final body = Map<String, dynamic>.of(_successBody)
+          ..remove('refreshToken');
+        for (final cookies in <List<String>>[
+          [],
+          ['other_refresh_token=unrelated; Secure; HttpOnly'],
+          ['scripe_refresh_token=revoked; Max-Age=0; Secure; HttpOnly'],
+          [
+            'scripe_refresh_token=first; Secure; HttpOnly',
+            'scripe_refresh_token=second; Secure; HttpOnly',
+          ],
+          ['scripe_refresh_token=bad%xx; Secure; HttpOnly'],
+          ['scripe_refresh_token=unsafe; Secure'],
+          ['scripe_refresh_token=unsafe; HttpOnly'],
+        ]) {
+          final api = _buildApi(
+            _FakeAdapter((_) async => (200, body), cookies: cookies),
+          );
+          await expectLater(
+            api.login(const LoginRequest(username: 'coach', password: 'test')),
+            throwsA(isA<ServerException>()),
+          );
+        }
+      },
+    );
+    test(
+      'rejects conflicting JSON and cookie tokens without diagnostic values',
+      () async {
+        final api = _buildApi(
+          _FakeAdapter(
+            (_) async => (200, _successBody),
+            cookies: ['scripe_refresh_token=different; Secure; HttpOnly'],
+          ),
+        );
+        await expectLater(
+          api.login(const LoginRequest(username: 'coach', password: 'test')),
+          throwsA(
+            isA<ServerException>().having(
+              (e) => e.debugMessage,
+              'redacted error',
+              'Invalid customer session response',
+            ),
+          ),
+        );
+      },
+    );
+
     test('POSTs /auth/customer-account/login with the LoginRequest shape and parses the '
         'response', () async {
       final adapter = _FakeAdapter((_) async => (200, _successBody));
@@ -312,6 +390,20 @@ void main() {
 
         expect(adapter.requests.single.path, '/auth/customer-account/logout');
         expect(adapter.requests.single.data, {'refreshToken': 'refresh-abc'});
+        expect(adapter.requests.single.extra['customerSessionRequest'], isTrue);
+        final headers = adapter.requests.single.headers;
+        expect(headers['X-Request-Timestamp'], matches(r'^[0-9]{13}$'));
+        expect(
+          headers['X-Request-Nonce'],
+          matches(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+          ),
+        );
+        await api.logout('refresh-abc');
+        expect(
+          adapter.requests.last.headers['X-Request-Nonce'],
+          isNot(headers['X-Request-Nonce']),
+        );
       },
     );
 

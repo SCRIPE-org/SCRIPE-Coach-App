@@ -241,6 +241,73 @@ void main() {
               .catchError((Object error) => error),
       ]);
 
+  test(
+    'logout waits for rotation, revokes its result and leaves the vault empty',
+    () async {
+      final started = Completer<void>();
+      final rotated = Completer<SessionTokens>();
+      final refresher = _FakeRefresher((_) {
+        started.complete();
+        return rotated.future;
+      });
+      final stack = buildStack(refresher: refresher);
+      final api = _MockAuthApi();
+      when(() => api.logout(any())).thenAnswer((_) async {});
+      final draining = Completer<void>();
+      final bloc = AuthBloc(
+        authApi: api,
+        tokenVault: vault,
+        purgeService: _MockPurgeService(),
+        offlineLease: _MockOfflineLease(),
+        duringLogout: (action) {
+          draining.complete();
+          return stack.interceptor.duringLogout(action);
+        },
+      );
+      addTearDown(bloc.close);
+      final pending = settleAll([
+        stack.dio.get<dynamic>(
+          '/profile',
+          options: stampedOptions('stale-access'),
+        ),
+      ]);
+      await started.future;
+      final signedOut = bloc.stream.firstWhere((s) => s is Unauthenticated);
+      bloc.add(const LogoutRequested());
+      await draining.future;
+      rotated.complete(_tokens('fresh', refreshToken: 'rotated'));
+      await signedOut;
+      await pending;
+      verify(() => api.logout('rotated')).called(1);
+      verifyNever(() => api.logout('refresh'));
+      expect(state.session, isNull);
+      expect(stack.replayAdapter.requests, isEmpty);
+      expect(refresher.callCount, 1);
+    },
+  );
+
+  test(
+    'a failed session request cannot trigger a rotation or replay',
+    () async {
+      final refresher = _FakeRefresher((_) async => _tokens('unexpected'));
+      final stack = buildStack(refresher: refresher);
+      await expectLater(
+        stack.dio.post<dynamic>(
+          '/auth/customer-account/logout',
+          options: Options(
+            extra: {
+              authAccessTokenExtraKey: 'stale-access',
+              'customerSessionRequest': true,
+            },
+          ),
+        ),
+        throwsA(isA<DioException>()),
+      );
+      expect(refresher.callCount, 0);
+      expect(stack.replayAdapter.requests, isEmpty);
+    },
+  );
+
   group('single-flight guard', () {
     test('a burst of concurrent 401s triggers exactly one refresh', () async {
       final refresher = _FakeRefresher((_) async {

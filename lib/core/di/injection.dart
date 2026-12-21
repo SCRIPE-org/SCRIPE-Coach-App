@@ -213,6 +213,7 @@ Future<void> configureDependencies(
   // silently alter the other's.
   final refreshDio = Dio(_bareOptions(config));
   final replayDio = Dio(_bareOptions(config));
+  late final RefreshInterceptor refreshInterceptor;
 
   getIt
     ..registerLazySingleton<AuthTokenRefresher>(
@@ -233,7 +234,7 @@ Future<void> configureDependencies(
         getIt<TokenVault>(),
         localeTag: () => locale.value.languageCode,
       );
-      final refreshInterceptor = RefreshInterceptor(
+      refreshInterceptor = RefreshInterceptor(
         vault: getIt<TokenVault>(),
         refresher: getIt<AuthTokenRefresher>(),
         replayClient: replayDio,
@@ -272,6 +273,7 @@ Future<void> configureDependencies(
     ..registerLazySingleton<AuthBloc>(
       () => AuthBloc(
         authApi: getIt<AuthApi>(),
+        duringLogout: (action) => refreshInterceptor.duringLogout(action),
         tokenVault: getIt<TokenVault>(),
         purgeService: getIt<PurgeService>(),
         // Task 21's fix round: the offline-lease-expiry check moved into
