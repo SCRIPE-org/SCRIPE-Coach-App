@@ -45,9 +45,8 @@ class AppConfig {
   /// Two things are checked, both of which are silent-until-production
   /// failures otherwise:
   ///
-  /// 1. **An empty [apiBaseUrl]** -- a missing or misspelled
-  ///    `--dart-define-from-file`. Every request would be issued against an
-  ///    empty base URL.
+  /// 1. **An unsafe or missing [apiBaseUrl]** -- require HTTPS before
+  ///    creating a client that sends passwords or refresh tokens.
   /// 2. **[flavor] not matching [buildFlavor]** -- the native side and the
   ///    Dart side disagreeing about which environment this build is. The
   ///    dangerous pairing is not hypothetical: `--flavor prod
@@ -77,6 +76,16 @@ class AppConfig {
         'API_BASE_URL is empty: this build was produced without '
         '--dart-define-from-file=env/<flavor>.json (see env/example.json). '
         'Refusing to start against an unconfigured backend.',
+      );
+    }
+
+    final endpoint = Uri.tryParse(apiBaseUrl);
+    if (endpoint == null ||
+        endpoint.scheme != 'https' ||
+        endpoint.host.isEmpty ||
+        endpoint.userInfo.isNotEmpty) {
+      throw StateError(
+        'API_BASE_URL must be an HTTPS URL without credentials.',
       );
     }
 

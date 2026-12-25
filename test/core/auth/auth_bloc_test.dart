@@ -229,8 +229,11 @@ void main() {
           bloc.add(const LoginSubmitted(username: 'coach', password: 'pw')),
       expect: () => [
         const Authenticating(),
-        isA<Unauthenticated>()
-            .having((state) => state.error, 'error', isA<StorageException>()),
+        isA<Unauthenticated>().having(
+          (state) => state.error,
+          'error',
+          isA<StorageException>(),
+        ),
       ],
       verify: (_) {
         verifyNever(
@@ -612,6 +615,39 @@ void main() {
   });
 
   group('LogoutRequested', () {
+    blocTest<AuthBloc, AuthState>(
+      'revokes only the latest refresh token after rotation',
+      build: buildBloc,
+      act: (bloc) async {
+        var current = 'startup-refresh';
+        when(() => tokenVault.readSession()).thenAnswer(
+          (_) async => SessionTokens(
+            accessToken: 'a',
+            refreshToken: current,
+            accessExpiresAt: DateTime.now().toUtc().add(
+              const Duration(hours: 1),
+            ),
+          ),
+        );
+        when(() => authApi.logout(any())).thenAnswer((_) async {});
+        final restored = bloc.stream.firstWhere(
+          (state) => state is Authenticated,
+        );
+        bloc.add(const AppStarted());
+        await restored;
+        current = 'rotated-refresh';
+        bloc.add(const LogoutRequested());
+      },
+      expect: () => const [Authenticated(), Unauthenticated()],
+      verify: (_) {
+        verifyInOrder([
+          () => authApi.logout('rotated-refresh'),
+          () => tokenVault.clearSession(),
+        ]);
+        verifyNever(() => authApi.logout('startup-refresh'));
+      },
+    );
+
     blocTest<AuthBloc, AuthState>(
       'revokes the refresh token server-side, clears the local session, '
       'and lands on Unauthenticated',
