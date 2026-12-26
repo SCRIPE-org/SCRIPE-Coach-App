@@ -31,7 +31,7 @@ const _successBody = <String, dynamic>{
 };
 
 /// The 2FA-challenge shape `CustomerAccountLoginCommandHandler.Handle` returns
-/// (Handler.cs:97-104) when `user.IsTwoFactorEnabled`: empty (not null,
+/// (Handler.cs:97-104) when `customerAccount.IsTwoFactorEnabled`: empty (not null,
 /// not omitted -- `TokenResponse.AccessToken`/`RefreshToken` are
 /// non-nullable `string`) token fields and `requires2FA: true`.
 const _requires2faBody = <String, dynamic>{

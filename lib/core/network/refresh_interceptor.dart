@@ -71,7 +71,7 @@ class RefreshInterceptor extends QueuedInterceptor {
     required this._onAccountDeactivated,
   });
 
-  /// Backend code (`ErrorCodes.AccountDeactivated`) for a user or tenant
+  /// Backend code (`ErrorCodes.AccountDeactivated`) for a customer account or tenant
   /// that has been switched off. It arrives as a 401, and no token swap can
   /// fix it, so it is a terminal branch: the error surfaces typed **and**
   /// [_onAccountDeactivated] is raised so `AuthBloc` runs the full local
