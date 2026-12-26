@@ -13,7 +13,7 @@ import 'package:scripe_coach/features/auth/data/models/login_response.dart';
 
 /// The coach app's login/session state machine -- five backend-verified
 /// states, corrected 2026-08-17 from an original 6-branch design that was
-/// based on the Identity module's *admin* flow rather than the coach one
+/// based on the Identity module's operational user flow rather than the coach one
 /// (see design spec §7.2, Task 13's finding). See `AuthState`'s doc
 /// comments for what each state means and `AuthEvent`'s for each event.
 ///

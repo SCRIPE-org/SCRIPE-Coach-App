@@ -50,12 +50,12 @@ class LoginResponse {
 
   /// Always absent (-> `null`) for a coach response -- see class doc.
   /// `Warning` / `Reduced` / `Fallback` / `Expired` when a tenant's
-  /// subscription is in its past-due grace period (admin flows only,
+  /// subscription is in its past-due grace period (operational user flows only,
   /// today).
   final String? gracePhase;
 
   /// Always `false` for a coach response -- see class doc. When `true`
-  /// (admin multi-tenant login only, today) no tokens are issued and
+  /// (operational user multi-tenant login only, today) no tokens are issued and
   /// [availableWorkspaces] carries the picker options instead.
   @JsonKey(defaultValue: false)
   final bool requiresWorkspaceSelection;
@@ -76,7 +76,7 @@ class LoginResponse {
 /// Mirrors `Identity.Application.DTOs.Auth.WorkspaceChoiceDto`
 /// (`TokenResponse.cs:51-91`), a workspace-picker entry returned inside
 /// [LoginResponse.availableWorkspaces]. Field names are renamed from the
-/// backend's admin-multi-tenant vocabulary (`tenantId`/`tenantName`) to
+/// backend's operational-user multi-tenant vocabulary (`tenantId`/`tenantName`) to
 /// the generic `id`/`name` the brief specifies, via [JsonKey] -- the JSON
 /// keys read/written are the real backend ones; only the Dart-side
 /// identifiers differ.

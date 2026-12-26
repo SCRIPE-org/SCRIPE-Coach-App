@@ -3,7 +3,7 @@ import 'package:scripe_coach/core/errors/app_exception.dart';
 
 /// The five states `AuthBloc` can be in -- corrected 2026-08-17 from an
 /// original 6-branch design that was based on the Identity module's
-/// *admin* login flow (see design spec §7.2 and Task 13's finding). Every
+/// operational user login flow (see design spec §7.2 and Task 13's finding). Every
 /// branch here is backed by a real, reachable coach-facing backend
 /// response; nothing here is speculative.
 ///

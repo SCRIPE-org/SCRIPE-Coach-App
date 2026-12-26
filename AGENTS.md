@@ -64,9 +64,9 @@ SCRIPE is a modular, multi-tenant **Sports Operations OS**: Venue (facility/book
 Academy (multi-sport operations), and **Football Intelligence** (football-specific coach
 intelligence — this app's domain). A tenant can run any combination of these packs.
 
-This app serves the **coach** persona specifically — not admins, not academy staff. That
+This app serves the **coach** persona specifically — not operational users, not academy staff. That
 distinction has real, verified consequences (see §5): the coach-facing backend surface is
-deliberately narrower than the admin-facing one, and assuming feature parity with admin
+deliberately narrower than the operational-user one, and assuming feature parity with operational user
 flows has already caused one major rework in this codebase (§5).
 
 ---
@@ -273,11 +273,11 @@ backend blueprint.
 **The coach-facing login flow has exactly 5 states, not 6.** An earlier version of this
 project's own architecture spec assumed a 6-branch state machine (2FA, workspace selection,
 must-change-password, subscription grace, locked, authenticated), based on a research pass
-that read the Identity module's *admin* login flow. That assumption was **wrong for coaches**
+that read the Identity module's operational user login flow. That assumption was **wrong for coaches**
 — traced twice, independently, against the real backend source
 (`CustomerAccountAuthController` → `CustomerAccountLoginCommandHandler`/`VerifyCustomerAccount2FACommandHandler` →
 `TokenResponse`): `mustChangePassword`, `subscriptionStatus`, `requiresWorkspaceSelection`
-exist on the shared response DTO but are set **only** by admin-side handlers — zero
+exist on the shared response DTO but are set **only** by operational-user handlers — zero
 coach-side assignment sites anywhere in the backend. `isLocked`/`isDisabled` don't exist as
 response fields at all. A coach has exactly one tenant, always.
 
