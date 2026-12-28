@@ -72,6 +72,33 @@ class AuthBloc extends SafeBloc<AuthEvent, AuthState> {
     on<AccountDeactivated>(_onAccountDeactivated, transformer: droppable());
   }
 
+  // Opaque, process-local identity for a single authenticated interval. Never
+  // use a token, display name or a const Authenticated state as its identity.
+  Object? _syncSession;
+
+  /// Read synchronously before and after every asynchronous outbox step.
+  Object? get syncSession =>
+      isClosed || state is! Authenticated ? null : _syncSession;
+
+  @override
+  void onEvent(AuthEvent event) {
+    // Invalidate on dispatch, before a remote logout or device purge can wait.
+    if (event is LogoutRequested ||
+        event is SessionExpired ||
+        event is SessionRevoked ||
+        event is AccountDeactivated ||
+        event is LoginSubmitted) {
+      _syncSession = null;
+    }
+    super.onEvent(event);
+  }
+
+  @override
+  void onChange(Change<AuthState> change) {
+    _syncSession = change.nextState is Authenticated ? Object() : null;
+    super.onChange(change);
+  }
+
   final AuthApi _authApi;
   final TokenVault _tokenVault;
   final PurgeService _purgeService;

@@ -318,6 +318,7 @@ Future<void> configureDependencies(
     ..registerLazySingleton<OutboxWorker>(
       () => OutboxWorker(
         outboxRepository: getIt<OutboxRepository>(),
+        currentSession: () => getIt<AuthBloc>().syncSession,
         syncService: getIt<SyncService>(),
         connectivityBloc: getIt<ConnectivityBloc>(),
       ),
@@ -394,23 +395,20 @@ Future<void> configureDependencies(
   getIt<OutboxWorker>();
   getIt<InactivityService>();
 
-  // `OutboxWorker`'s only automatic trigger is a *transition* to `Online` on
-  // the connectivity bloc's stream. A cold start that is already online
-  // therefore never fires one -- the bloc's seeded initial state is not a
-  // stream event -- and anything queued in a previous session would sit
-  // there until the network happened to flap. So the startup drain is kicked
-  // explicitly, which is one of the call sites `drain()` is documented as
-  // being public for. Unawaited deliberately: launch must not block on it,
-  // and the method already contains its own catch-all.
-  unawaited(getIt<OutboxWorker>().drain());
+  unawaited(restoreCoachSession(getIt<AuthBloc>(), getIt<OutboxWorker>()));
+}
 
-  // App launch: resolve whatever session is already on disk, which is what
-  // moves the router off `/splash`. Raised here, alongside the other
-  // bring-the-graph-to-life steps, rather than from the splash screen so the
-  // shell is functional before Task 21 builds that screen. The handler is a
-  // pure vault read, so Task 21 raising it again from the splash screen is
-  // idempotent and harmless.
-  getIt<AuthBloc>().add(const AppStarted());
+/// Start session restoration and handle the already-online launch case.
+Future<void> restoreCoachSession(AuthBloc auth, OutboxWorker worker) async {
+  // An initially online device has no connectivity transition to trigger a
+  // drain. Observe only the initial decision so signing in later cannot
+  // replay a previous account's queue through this startup path.
+  final restored = auth.stream.firstWhere(
+    (state) => state is! AuthUnknown,
+    orElse: () => const Unauthenticated(),
+  );
+  auth.add(const AppStarted());
+  if (await restored is Authenticated) await worker.drain();
 }
 
 /// Builds the root widget from the registered graph.

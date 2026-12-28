@@ -22,6 +22,11 @@ abstract class SyncService {
   /// lands or none of it does from the caller's perspective.
   Future<Result<void>> pushBatch(List<OutboxEntry> ops);
 
+  /// Confirm locally that every operation belongs to the active tenant and
+  /// customer account. Unknown, unbound and mixed batches must return false.
+  /// Never send IDs for remote lookup or infer ownership from a valid login.
+  Future<bool> ownsPendingOperations(List<String> operationIds);
+
   /// Whether this device's session is still valid to push mutations with.
   ///
   /// **P0 security boundary -- the project's P0 Security Stop Rule names
@@ -49,6 +54,9 @@ class NoopSyncService implements SyncService {
       debugMessage: 'No backend sync adapter is configured.',
     ),
   );
+
+  @override
+  Future<bool> ownsPendingOperations(List<String> operationIds) async => false;
 
   @override
   Future<bool> isSessionValid() async => false;

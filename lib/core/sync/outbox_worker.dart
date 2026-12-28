@@ -48,7 +48,7 @@ class OutboxWorker {
   // Initializing formals with private field names -- same pattern as
   // `MutationCommand`'s constructor (see that class's doc comment): Dart
   // exposes these as the underscore-stripped named parameters
-  // `outboxRepository`/`syncService`/`connectivityBloc`, which is what lets
+  // `outboxRepository`, `syncService`, `connectivityBloc` and `currentSession`, letting
   // callers (including every test in outbox_worker_test.dart) construct
   // this with ordinary named arguments without this class needing to
   // expose the fields themselves.
@@ -56,6 +56,7 @@ class OutboxWorker {
     required this._outboxRepository,
     required this._syncService,
     required this._connectivityBloc,
+    required this._currentSession,
   }) {
     _connectivitySubscription = _connectivityBloc.stream.listen((state) {
       if (state is Online) {
@@ -77,13 +78,18 @@ class OutboxWorker {
   /// snapshot of pending ops and will pick up anything newly enqueued on
   /// its *next* trigger.
   bool _draining = false;
+  bool _disposed = false;
+
+  /// A distinct identity per authenticated interval. This guards in-flight
+  /// work across logout, not ownership of rows retained across app restarts.
+  final Object? Function() _currentSession;
 
   /// Attempts one drain of the pending outbox queue. Safe to call directly
   /// (tests do; a manual "sync now" action would too) in addition to the
   /// automatic connectivity-change trigger wired in the constructor -- both
   /// paths run the exact same gated logic in [_drainLocked].
   Future<void> drain() async {
-    if (_draining) return;
+    if (_disposed || _draining) return;
     _draining = true;
     try {
       await _drainLocked();
@@ -97,12 +103,13 @@ class OutboxWorker {
   ///
   /// 1. Bail out immediately if [_connectivityBloc]'s current state is not
   ///    [Online] -- offline means do nothing at all, not even read the
-  ///    outbox.
+  ///    outbox. Also stop if the worker has no active session.
   /// 2. Read the current pending batch from [OutboxRepository.pending] and
   ///    sort it by `clientSequence` (defensively -- [OutboxRepository]
   ///    already returns FIFO order, but the FIFO contract is specified on
   ///    *this* class, so it does not rely on that upstream detail holding).
   ///    Bail out if there is nothing pending.
+  ///    Require local proof of ownership of all pending operation IDs.
   /// 3. **Call [SyncService.isSessionValid] and hard-stop -- returning
   ///    before [SyncService.pushBatch] is ever reached -- the moment it is
   ///    `false`.** This is step 3 specifically because steps 1-2 are pure
@@ -134,14 +141,31 @@ class OutboxWorker {
     try {
       if (_connectivityBloc.state is! Online) return;
 
+      // The device can switch accounts during the read, the validity check
+      // or the push. Even signing back in as the original account starts a
+      // different session. Leave abandoned batches untouched for reconciliation.
+      final session = _currentSession();
+      if (session == null) return;
+      bool stillCurrent() =>
+          !_disposed &&
+          _connectivityBloc.state is Online &&
+          identical(session, _currentSession());
+
       final ops = await _outboxRepository.pending().first;
-      if (ops.isEmpty) return;
+      if (ops.isEmpty || !stillCurrent()) return;
 
       final batch = [...ops]
         ..sort((a, b) => a.clientSequence.compareTo(b.clientSequence));
 
+      // A new drain can start after a different account signs in. Session
+      // continuity alone cannot establish ownership of previously saved work.
+      final owned = await _syncService.ownsPendingOperations(
+        List<String>.unmodifiable(batch.map((entry) => entry.id)),
+      );
+      if (!owned || !stillCurrent()) return;
+
       final sessionValid = await _syncService.isSessionValid();
-      if (!sessionValid) {
+      if (!sessionValid || !stillCurrent()) {
         // Hard stop: revoked device. No pushBatch call, no outbox side
         // effects -- the batch is simply left pending for a future
         // attempt made after the user re-authenticates.
@@ -155,10 +179,12 @@ class OutboxWorker {
       );
       if (pushed) {
         for (final entry in batch) {
+          if (!stillCurrent()) return;
           await _outboxRepository.markDone(entry.id);
         }
       } else {
         for (final entry in batch) {
+          if (!stillCurrent()) return;
           await _outboxRepository.bumpAttempt(entry.id);
         }
       }
@@ -176,5 +202,8 @@ class OutboxWorker {
   /// [OutboxWorker] are responsible for calling this when it's no longer
   /// needed (app shutdown, or a test's `tearDown`) -- mirrors every bloc's
   /// `close()` in this codebase.
-  Future<void> dispose() => _connectivitySubscription.cancel();
+  Future<void> dispose() {
+    _disposed = true;
+    return _connectivitySubscription.cancel();
+  }
 }

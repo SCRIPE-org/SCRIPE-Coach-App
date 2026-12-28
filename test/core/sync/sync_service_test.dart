@@ -6,6 +6,10 @@ void main() {
   group('NoopSyncService', () {
     const service = NoopSyncService();
 
+    test('never assumes ownership of an existing operation', () async {
+      expect(await service.ownsPendingOperations(const ['unbound']), isFalse);
+    });
+
     test('does not claim a backend session is valid', () async {
       expect(await service.isSessionValid(), isFalse);
     });
