@@ -64,6 +64,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -91,6 +92,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -117,6 +119,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -138,6 +141,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -161,6 +165,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -191,6 +196,7 @@ void main() {
           outboxRepository: outboxRepository,
           syncService: syncService,
           connectivityBloc: connectivityBloc,
+          currentSession: () => const Object(),
         );
         addTearDown(() async {
           await worker.dispose();
@@ -222,6 +228,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -245,6 +252,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -279,6 +287,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -306,6 +315,7 @@ void main() {
           outboxRepository: outboxRepository,
           syncService: const NoopSyncService(),
           connectivityBloc: connectivityBloc,
+          currentSession: () => const Object(),
         );
         addTearDown(() async {
           await worker.dispose();
@@ -332,6 +342,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -360,6 +371,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();
@@ -408,6 +420,7 @@ void main() {
         outboxRepository: outboxRepository,
         syncService: syncService,
         connectivityBloc: connectivityBloc,
+        currentSession: () => const Object(),
       );
       addTearDown(() async {
         await worker.dispose();

@@ -17,6 +17,7 @@ void main() {
       outboxRepository: OutboxRepository(database),
       syncService: const NoopSyncService(),
       connectivityBloc: connectivityBloc,
+      currentSession: () => const Object(),
     );
 
     try {
