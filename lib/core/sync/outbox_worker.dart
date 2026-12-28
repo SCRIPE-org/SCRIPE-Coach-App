@@ -109,6 +109,7 @@ class OutboxWorker {
   ///    already returns FIFO order, but the FIFO contract is specified on
   ///    *this* class, so it does not rely on that upstream detail holding).
   ///    Bail out if there is nothing pending.
+  ///    Require local proof of ownership of all pending operation IDs.
   /// 3. **Call [SyncService.isSessionValid] and hard-stop -- returning
   ///    before [SyncService.pushBatch] is ever reached -- the moment it is
   ///    `false`.** This is step 3 specifically because steps 1-2 are pure
@@ -155,6 +156,13 @@ class OutboxWorker {
 
       final batch = [...ops]
         ..sort((a, b) => a.clientSequence.compareTo(b.clientSequence));
+
+      // A new drain can start after a different account signs in. Session
+      // continuity alone cannot establish ownership of previously saved work.
+      final owned = await _syncService.ownsPendingOperations(
+        List<String>.unmodifiable(batch.map((entry) => entry.id)),
+      );
+      if (!owned || !stillCurrent()) return;
 
       final sessionValid = await _syncService.isSessionValid();
       if (!sessionValid || !stillCurrent()) {

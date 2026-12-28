@@ -20,6 +20,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(const <OutboxEntry>[]);
+    registerFallbackValue(const <String>[]);
   });
 
   setUp(() {
@@ -28,6 +29,8 @@ void main() {
     // Every test that reaches a push stubs isSessionValid explicitly where
     // it matters; this default keeps the "online, ordering" tests from
     // needing to repeat a true-stub they don't care about asserting on.
+    when(() => syncService.ownsPendingOperations(any()))
+        .thenAnswer((_) async => true);
     when(() => syncService.isSessionValid()).thenAnswer((_) async => true);
     when(() => outboxRepository.markDone(any())).thenAnswer((_) async {});
     when(() => outboxRepository.bumpAttempt(any())).thenAnswer((_) async {});

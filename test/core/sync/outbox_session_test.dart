@@ -55,6 +55,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(const LoginRequest(username: '', password: ''));
     registerFallbackValue(const <OutboxEntry>[]);
+    registerFallbackValue(const <String>[]);
   });
 
   Future<void> signIn(String session) async {
@@ -122,6 +123,14 @@ void main() {
           );
     });
     service = _Service();
+    // Test-only owner registry. Production has no authoritative owner binding.
+    when(() => service.ownsPendingOperations(any())).thenAnswer((call) async {
+      final ids = call.positionalArguments.single as List<String>;
+      final session = await vault.readSession();
+      return session?.accessToken == 'access-A' &&
+          ids.isNotEmpty &&
+          ids.every((id) => id == '00000000-0000-4000-8000-000000000001');
+    });
     when(() => service.isSessionValid()).thenAnswer((_) async => true);
     when(() => service.pushBatch(any()))
         .thenAnswer((_) async => const Success(null));
@@ -176,6 +185,62 @@ void main() {
     verifyNever(() => service.isSessionValid());
     await expectPreserved();
   });
+
+  test(
+    'a new drain after switching accounts cannot send unowned work',
+    () async {
+      await switchTo('B');
+      final active = worker();
+      await active.drain();
+      await active.drain();
+      verifyNever(() => service.pushBatch(any()));
+      await expectPreserved();
+    },
+  );
+
+  test(
+    'mixed ownership blocks the whole batch without changing either row',
+    () async {
+      await db.transaction(() async {
+        await OutboxRepository(db).enqueueInTransaction(
+          db,
+          const OutboxOp(
+            operationId: 'unbound',
+            entity: 'booking',
+            payload: {},
+          ),
+        );
+      });
+      await worker().drain();
+      verifyNever(() => service.pushBatch(any()));
+      final rows = await db.select(db.outboxEntries).get();
+      expect(rows, hasLength(2));
+      expect(
+        rows.every((row) => row.status == 'pending' && row.attemptCount == 0),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'a late ownership result cannot authorize a different session',
+    () async {
+      final started = Completer<void>();
+      final release = Completer<bool>();
+      when(() => service.ownsPendingOperations(any())).thenAnswer((_) {
+        started.complete();
+        return release.future;
+      });
+      final drain = worker().drain();
+      await started.future;
+      await switchTo('B');
+      release.complete(true);
+      await drain;
+      verifyNever(() => service.isSessionValid());
+      verifyNever(() => service.pushBatch(any()));
+      await expectPreserved();
+    },
+  );
 
   test('a pending read cannot cross logout and sign-in', () async {
     final held = _HeldRead(db);
